@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.graphics.Color
+import kotlin.math.abs
 
 class GameScanner(private val controller: GameController, private val config: GameConfig) {
     interface ScanListener {
@@ -82,24 +84,100 @@ class GameScanner(private val controller: GameController, private val config: Ga
         lastMoveId = move.tile.id
         lastMoveAtMs = now
 
+        val beforePatch = captureVerificationPatch(
+            frame, move.tile.screenX, move.tile.screenY
+        )
         listener?.onAutoMove(
             "TAPPING ${move.tile.name} • confidence ${(move.tile.confidence * 100).toInt()}%"
         )
         controller.executeMove(move) { success ->
             if (success) {
-                trayMemory.add(move.tile.name)
-                if (trayMemory.count { it == move.tile.name } >= 3) {
-                    repeat(3) { trayMemory.remove(move.tile.name) }
-                }
-                listener?.onAutoMove(
-                    "TAP SENT • ${move.tile.name} • tray estimate ${trayMemory.size}/${config.trayCapacity}"
-                )
+                // dispatchGesture only confirms Android sent a gesture. Confirm
+                // that the board/tray actually changed before updating tray state.
+                handler.postDelayed({
+                    if (!scanning || !autoPlay) return@postDelayed
+                    val afterFrame = controller.captureCurrentScreen()
+                    if (afterFrame == null) {
+                        listener?.onAutoMove("TAP SENT • waiting for screen update")
+                        return@postDelayed
+                    }
+                    try {
+                        val changed = verificationDifference(
+                            beforePatch,
+                            captureVerificationPatch(
+                                afterFrame, move.tile.screenX, move.tile.screenY
+                            )
+                        )
+                        if (changed >= MIN_CONFIRMED_CHANGE) {
+                            trayMemory.add(move.tile.name)
+                            if (trayMemory.count { it == move.tile.name } >= 3) {
+                                repeat(3) { trayMemory.remove(move.tile.name) }
+                            }
+                            listener?.onAutoMove(
+                                "TILE CONFIRMED • ${move.tile.name} • tray ${trayMemory.size}/${config.trayCapacity}"
+                            )
+                        } else {
+                            listener?.onAutoMove("TAP NOT CONFIRMED • checking tile position")
+                            lastMoveAtMs = SystemClock.elapsedRealtime() - SAME_CELL_COOLDOWN_MS
+                        }
+                    } finally {
+                        if (!afterFrame.isRecycled) afterFrame.recycle()
+                    }
+                }, TAP_CONFIRM_DELAY_MS)
             } else {
                 listener?.onAutoMove("TAP FAILED • check Accessibility permission")
-                // Allow retry after a short delay rather than permanently blocking the cell.
                 lastMoveAtMs = SystemClock.elapsedRealtime() - SAME_CELL_COOLDOWN_MS
             }
         }
+    }
+
+
+    private fun captureVerificationPatch(bitmap: Bitmap, tileX: Float, tileY: Float): IntArray {
+        val values = ArrayList<Int>(4000)
+        val localLeft = (tileX - 58f).toInt().coerceAtLeast(0)
+        val localRight = (tileX + 58f).toInt().coerceAtMost(bitmap.width)
+        val localTop = (tileY - 68f).toInt().coerceAtLeast(0)
+        val localBottom = (tileY + 68f).toInt().coerceAtMost(bitmap.height)
+        var y = localTop
+        while (y < localBottom) {
+            var x = localLeft
+            while (x < localRight) {
+                values.add(bitmap.getPixel(x, y))
+                x += 6
+            }
+            y += 6
+        }
+
+        // The seven-slot tray is below the board. A successful third tile may
+        // disappear immediately, so compare both the tile area and the tray.
+        val trayTop = (bitmap.height * 0.70f).toInt()
+        val trayBottom = (bitmap.height * 0.84f).toInt().coerceAtMost(bitmap.height)
+        val trayLeft = (bitmap.width * 0.08f).toInt()
+        val trayRight = (bitmap.width * 0.92f).toInt().coerceAtMost(bitmap.width)
+        y = trayTop
+        while (y < trayBottom) {
+            var x = trayLeft
+            while (x < trayRight) {
+                values.add(bitmap.getPixel(x, y))
+                x += 10
+            }
+            y += 10
+        }
+        return values.toIntArray()
+    }
+
+    private fun verificationDifference(before: IntArray, after: IntArray): Float {
+        if (before.isEmpty() || before.size != after.size) return 0f
+        var changed = 0
+        for (i in before.indices) {
+            val a = before[i]
+            val b = after[i]
+            val distance = abs(Color.red(a) - Color.red(b)) +
+                abs(Color.green(a) - Color.green(b)) +
+                abs(Color.blue(a) - Color.blue(b))
+            if (distance >= PIXEL_CHANGE_THRESHOLD) changed++
+        }
+        return changed.toFloat() / before.size
     }
 
     fun setListener(scanListener: ScanListener) { listener = scanListener }
@@ -141,5 +219,8 @@ class GameScanner(private val controller: GameController, private val config: Ga
         // Gives the game time to animate a tap while allowing newly revealed
         // tiles in the same grid cell to be selected on later scans.
         private const val SAME_CELL_COOLDOWN_MS = 1600L
+        private const val TAP_CONFIRM_DELAY_MS = 650L
+        private const val PIXEL_CHANGE_THRESHOLD = 70
+        private const val MIN_CONFIRMED_CHANGE = 0.003f
     }
 }
