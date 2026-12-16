@@ -35,7 +35,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         status = TextView(this).apply {
-            text = "READY • 6 × 5 BOARD PROFILE"
+            text = "READY • LAYERED TILE DETECTOR"
             textSize = 16f
             setTextColor(Color.GREEN)
             gravity = Gravity.CENTER
