@@ -26,8 +26,14 @@ class GameScanner(private val controller: GameController, private val config: Ga
             try {
                 val frame = controller.captureCurrentScreen()
                 if (frame != null) {
-                    listener?.onScreenCaptured(frame)
-                    if (autoPlay) processAutoMove(frame)
+                    try {
+                        listener?.onScreenCaptured(frame)
+                        if (autoPlay) processAutoMove(frame)
+                    } finally {
+                        // captureCurrentScreen() returns a fresh bitmap copy;
+                        // release it after this scan to avoid long-session OOM.
+                        if (!frame.isRecycled) frame.recycle()
+                    }
                 } else {
                     listener?.onScanError("Screen capture unavailable")
                 }
