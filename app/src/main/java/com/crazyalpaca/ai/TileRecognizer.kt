@@ -8,7 +8,11 @@ class TileRecognizer {
     data class TileFeature(val values: FloatArray)
     data class TileTemplate(val name: String, val feature: TileFeature)
     data class RecognitionResult(val name: String, val confidence: Float)
+    private data class ClusterPrototype(val name: String, var feature: TileFeature, var samples: Int = 1)
+
     private val templates = mutableListOf<TileTemplate>()
+    // Persist visual clusters across frames so tray-memory labels remain stable.
+    private val clusters = mutableListOf<ClusterPrototype>()
 
     fun extractFeature(bitmap: Bitmap): TileFeature {
         require(bitmap.width > 0 && bitmap.height > 0)
@@ -53,15 +57,22 @@ class TileRecognizer {
     }
 
     fun recognizeBatch(bitmaps: List<Bitmap>, threshold: Float = CLUSTER_THRESHOLD): List<RecognitionResult?> {
-        val prototypes = mutableListOf<Pair<String, TileFeature>>()
         return bitmaps.map { bitmap ->
-            val f = extractFeature(bitmap)
-            val best = prototypes.map { RecognitionResult(it.first, similarity(f, it.second)) }
+            val feature = extractFeature(bitmap)
+            val best = clusters.map { RecognitionResult(it.name, similarity(feature, it.feature)) }
                 .maxByOrNull { it.confidence }
-            if (best != null && best.confidence >= threshold) best
-            else {
-                val name = "visual_" + (prototypes.size + 1)
-                prototypes.add(name to f)
+            if (best != null && best.confidence >= threshold) {
+                val cluster = clusters.first { it.name == best.name }
+                val old = cluster.feature.values
+                val fresh = feature.values
+                val n = cluster.samples.toFloat()
+                val averaged = FloatArray(old.size) { i -> (old[i] * n + fresh[i]) / (n + 1f) }
+                cluster.feature = TileFeature(averaged)
+                cluster.samples += 1
+                best
+            } else {
+                val name = "visual_" + (clusters.size + 1)
+                clusters.add(ClusterPrototype(name, feature))
                 RecognitionResult(name, 1f)
             }
         }
@@ -78,8 +89,10 @@ class TileRecognizer {
     }
 
     fun clearTemplates() = templates.clear()
+    fun clearClusters() = clusters.clear()
     fun templateCount(): Int = templates.size
     fun templateNames(): List<String> = templates.map { it.name }
+    fun clusterCount(): Int = clusters.size
 
     companion object {
         const val MIN_CONFIDENCE = 0.88f
