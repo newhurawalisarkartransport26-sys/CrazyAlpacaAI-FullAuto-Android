@@ -117,4 +117,129 @@ class BoardDetector {
             }
         }
     }
+    /**
+     * Detects the exposed tile faces directly instead of assuming a rectangular
+     * grid. The WePlay board is layered and staggered, so grid-cell tapping is wrong.
+     */
+    fun detectVisibleTiles(screenshot: Bitmap): List<BoardCell> {
+        val scale = minOf(
+            screenshot.width / 1080f,
+            screenshot.height / 2400f
+        ).coerceAtLeast(0.35f)
+
+        val left = (screenshot.width * 0.10f).roundToInt().coerceAtLeast(0)
+        val top = (screenshot.height * 0.22f).roundToInt().coerceAtLeast(0)
+        val right = (screenshot.width * 0.90f).roundToInt().coerceAtMost(screenshot.width)
+        val bottom = (screenshot.height * 0.70f).roundToInt().coerceAtMost(screenshot.height)
+        val regionWidth = right - left
+        val regionHeight = bottom - top
+        if (regionWidth < 100 || regionHeight < 100) return emptyList()
+
+        val pixels = IntArray(regionWidth * regionHeight)
+        screenshot.getPixels(pixels, 0, regionWidth, left, top, regionWidth, regionHeight)
+
+        // Half-resolution connected components keep this fast enough for live scanning.
+        val sampleWidth = (regionWidth + 1) / 2
+        val sampleHeight = (regionHeight + 1) / 2
+        val mask = ByteArray(sampleWidth * sampleHeight)
+        for (sy in 0 until sampleHeight) {
+            for (sx in 0 until sampleWidth) {
+                var isFace = false
+                for (dy in 0..1) {
+                    for (dx in 0..1) {
+                        val px = sx * 2 + dx
+                        val py = sy * 2 + dy
+                        if (px >= regionWidth || py >= regionHeight) continue
+                        val color = pixels[py * regionWidth + px]
+                        if (Color.red(color) > FACE_RED_MIN &&
+                            Color.green(color) > FACE_GREEN_MIN &&
+                            Color.blue(color) > FACE_BLUE_MIN
+                        ) isFace = true
+                    }
+                }
+                if (isFace) mask[sy * sampleWidth + sx] = 1
+            }
+        }
+
+        val queue = IntArray(mask.size)
+        val detected = mutableListOf<BoardCell>()
+        var componentId = 0
+
+        for (start in mask.indices) {
+            if (mask[start].toInt() == 0) continue
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            mask[start] = 0
+
+            var minX = sampleWidth
+            var minY = sampleHeight
+            var maxX = -1
+            var maxY = -1
+
+            while (head < tail) {
+                val current = queue[head++]
+                val x = current % sampleWidth
+                val y = current / sampleWidth
+                if (x < minX) minX = x
+                if (x > maxX) maxX = x
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+
+                if (x > 0) {
+                    val n = current - 1
+                    if (mask[n].toInt() != 0) { mask[n] = 0; queue[tail++] = n }
+                }
+                if (x + 1 < sampleWidth) {
+                    val n = current + 1
+                    if (mask[n].toInt() != 0) { mask[n] = 0; queue[tail++] = n }
+                }
+                if (y > 0) {
+                    val n = current - sampleWidth
+                    if (mask[n].toInt() != 0) { mask[n] = 0; queue[tail++] = n }
+                }
+                if (y + 1 < sampleHeight) {
+                    val n = current + sampleWidth
+                    if (mask[n].toInt() != 0) { mask[n] = 0; queue[tail++] = n }
+                }
+            }
+
+            val faceLeft = left + minX * 2
+            val faceTop = top + minY * 2
+            val faceRight = (left + (maxX + 1) * 2).coerceAtMost(right)
+            val faceBottom = (top + (maxY + 1) * 2).coerceAtMost(bottom)
+            val faceWidth = faceRight - faceLeft
+            val faceHeight = faceBottom - faceTop
+            val minDimension = (80f * scale).roundToInt()
+            val maxDimension = (130f * scale).roundToInt()
+            val minArea = (500f * scale * scale).roundToInt()
+
+            if (tail < minArea ||
+                faceWidth < minDimension || faceHeight < minDimension ||
+                faceWidth > maxDimension || faceHeight > maxDimension
+            ) continue
+
+            val face = Bitmap.createBitmap(
+                screenshot, faceLeft, faceTop, faceWidth, faceHeight
+            )
+            val outerTop = (faceTop - (7f * scale).roundToInt()).coerceAtLeast(0)
+            val outerBottom = (faceBottom + (24f * scale).roundToInt())
+                .coerceAtMost(screenshot.height)
+            val bounds = Rect(faceLeft, outerTop, faceRight, outerBottom)
+            detected.add(BoardCell(componentId++, 0, bounds, face))
+        }
+
+        return detected.sortedWith(
+            compareBy<BoardCell> { it.bounds.top }.thenBy { it.bounds.left }
+        ).mapIndexed { index, cell ->
+            cell.copy(row = index, column = 0)
+        }
+    }
+
+    companion object {
+        private const val FACE_RED_MIN = 210
+        private const val FACE_GREEN_MIN = 220
+        private const val FACE_BLUE_MIN = 160
+    }
+
 }
