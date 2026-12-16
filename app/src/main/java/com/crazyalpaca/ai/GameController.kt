@@ -25,7 +25,7 @@ class GameController {
             config.boardLeft, config.boardTop, config.boardRight, config.boardBottom)
         return try {
             val matches = if (tileRecognizer.templateCount() > 0)
-                cells.map { tileRecognizer.recognize(it.image) }
+                cells.map { if (tileRecognizer.isTilePresent(it.image)) tileRecognizer.recognize(it.image) else null }
             else tileRecognizer.recognizeBatch(cells.map { it.image })
             cells.mapIndexedNotNull { index, cell ->
                 val match = matches[index] ?: return@mapIndexedNotNull null
