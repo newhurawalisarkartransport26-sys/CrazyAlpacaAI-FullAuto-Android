@@ -39,7 +39,7 @@ class GameSolver {
                 inTray >= 2 -> 120f
                 inTray == 1 -> 105f
                 else -> 95f
-            } * tile.confidence.coerceIn(0f, 1f)
+            } * tile.confidence.coerceIn(0f, 1f) + onBoard * 3f
             Move(tile, inTray + onBoard, score)
         }.maxByOrNull { it.score }
     }
