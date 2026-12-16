@@ -31,7 +31,10 @@
                 android:resource="@xml/accessibility_service_config"/>
         </service>
 
-    </application>
+    <service
+    android:name=".ScreenCaptureService"
+    android:exported="false"
+    android:foregroundServiceType="mediaProjection" />
 </manifest>
 
 
