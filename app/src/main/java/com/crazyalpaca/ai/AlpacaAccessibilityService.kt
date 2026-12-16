@@ -27,7 +27,7 @@ class AlpacaAccessibilityService : AccessibilityService() {
 
         serviceInfo = serviceInfo.apply {
             eventTypes =
-                AccessibilityEvent.TYPE_ALL_MASK
+                AccessibilityEvent.TYPES_ALL_MASK
 
             feedbackType =
                 AccessibilityServiceInfo.FEEDBACK_GENERIC
