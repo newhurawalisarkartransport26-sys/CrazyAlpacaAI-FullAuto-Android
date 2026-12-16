@@ -1,84 +1,91 @@
-
 package com.crazyalpaca.ai
 
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 
-class GameScanner(
-    private val controller: GameController,
-    private val config: GameConfig
-) {
-
+class GameScanner(private val controller: GameController, private val config: GameConfig) {
     interface ScanListener {
         fun onScreenCaptured(bitmap: Bitmap)
         fun onScanError(message: String)
+        fun onAutoMove(message: String) {}
     }
 
-    private val handler = Handler(
-        Looper.getMainLooper()
-    )
-
+    private val handler = Handler(Looper.getMainLooper())
     private var scanning = false
+    private var autoPlay = false
     private var listener: ScanListener? = null
+    private val trayMemory = mutableListOf<String>()
+    private var lastMoveId: Int? = null
 
     private val scanRunnable = object : Runnable {
-
         override fun run() {
-
             if (!scanning) return
-
             try {
-                val screenshot =
-                    controller.captureCurrentScreen()
-
-                if (screenshot != null) {
-                    listener?.onScreenCaptured(
-                        screenshot
-                    )
-                } else {
-                    listener?.onScanError(
-                        "Screen capture unavailable"
-                    )
-                }
-
+                val frame = controller.captureCurrentScreen()
+                if (frame != null) {
+                    listener?.onScreenCaptured(frame)
+                    if (autoPlay) processAutoMove(frame)
+                } else listener?.onScanError("Screen capture unavailable")
             } catch (e: Exception) {
-                listener?.onScanError(
-                    e.message ?: "Unknown scanning error"
-                )
+                listener?.onScanError(e.message ?: "Scanning error")
             }
+            if (scanning) handler.postDelayed(this, config.scanIntervalMs)
+        }
+    }
 
-            if (scanning) {
-                handler.postDelayed(
-                    this,
-                    config.scanIntervalMs
-                )
+    private fun processAutoMove(frame: Bitmap) {
+        if (AlpacaAccessibilityService.instance == null) {
+            listener?.onAutoMove("Enable accessibility service first")
+            return
+        }
+        if (trayMemory.size >= config.trayCapacity) {
+            listener?.onAutoMove("Paused: tray safety limit reached")
+            stop()
+            return
+        }
+        val tiles = controller.analyzeBoard(frame, config)
+        val move = controller.getBestMove(tiles, trayMemory)
+        if (move == null) {
+            listener?.onAutoMove("No confident matching move found")
+            lastMoveId = null
+            return
+        }
+        if (move.tile.id == lastMoveId) return
+        lastMoveId = move.tile.id
+        controller.executeMove(move) { success ->
+            if (success) {
+                trayMemory.add(move.tile.name)
+                if (trayMemory.count { it == move.tile.name } >= 3) {
+                    repeat(3) { trayMemory.remove(move.tile.name) }
+                }
+                listener?.onAutoMove("Tapped " + move.tile.name +
+                    " • tray " + trayMemory.size + "/" + config.trayCapacity)
+            } else {
+                listener?.onAutoMove("Tap failed; stopped for safety")
+                stop()
             }
         }
     }
 
-    fun setListener(
-        scanListener: ScanListener
-    ) {
-        listener = scanListener
-    }
+    fun setListener(scanListener: ScanListener) { listener = scanListener }
 
-    fun start() {
+    fun start(auto: Boolean = false) {
         if (scanning || !config.isValid()) return
-
         scanning = true
+        autoPlay = auto
+        trayMemory.clear()
+        lastMoveId = null
         controller.start()
-
         handler.post(scanRunnable)
     }
 
     fun stop() {
         scanning = false
+        autoPlay = false
         handler.removeCallbacks(scanRunnable)
         controller.stop()
     }
 
-    fun isScanning(): Boolean {
-        return scanning
-    }
+    fun isScanning(): Boolean = scanning
 }
