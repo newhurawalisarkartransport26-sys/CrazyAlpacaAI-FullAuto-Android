@@ -47,7 +47,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         val tiles = controller.analyzeBoard(frame, config)
         val move = controller.getBestMove(tiles, trayMemory)
         if (move == null) {
-            listener?.onAutoMove("No confident matching move found")
+            listener?.onAutoMove("No safe move • detected " + tiles.size + " tiles")
             lastMoveId = null
             return
         }
@@ -71,12 +71,28 @@ class GameScanner(private val controller: GameController, private val config: Ga
     fun setListener(scanListener: ScanListener) { listener = scanListener }
 
     fun start(auto: Boolean = false) {
-        if (scanning || !config.isValid()) return
+        if (!config.isValid()) {
+            listener?.onScanError("Invalid board configuration")
+            return
+        }
+
+        // Allow switching from scan-only to full-auto without restarting capture.
+        if (scanning) {
+            autoPlay = auto
+            if (auto) {
+                listener?.onAutoMove("FULL AUTO ENABLED • analysing board")
+            } else {
+                listener?.onAutoMove("SCAN ONLY • auto tap disabled")
+            }
+            return
+        }
+
         scanning = true
         autoPlay = auto
         trayMemory.clear()
         lastMoveId = null
         controller.start()
+        if (auto) listener?.onAutoMove("FULL AUTO STARTED • analysing board")
         handler.post(scanRunnable)
     }
 
