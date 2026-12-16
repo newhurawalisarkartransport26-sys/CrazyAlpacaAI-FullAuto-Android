@@ -172,17 +172,19 @@ class TileRecognizer {
     }
 
     private fun findDimLayerCutoff(values: List<Float>): Float? {
-        if (values.size < 4) return null
+        if (values.size < 6) return null
         var low = values.minOrNull() ?: return null
         var high = values.maxOrNull() ?: return null
-        repeat(8) {
+        if (high - low < MIN_LAYER_BRIGHTNESS_GAP) return null
+
+        repeat(12) {
+            val middle = (low + high) / 2f
             var lowSum = 0f
             var highSum = 0f
             var lowCount = 0
             var highCount = 0
-            val middle = (low + high) / 2f
             values.forEach { value ->
-                if (abs(value - low) <= abs(value - high) && value < middle) {
+                if (value < middle) {
                     lowSum += value
                     lowCount++
                 } else {
@@ -193,8 +195,17 @@ class TileRecognizer {
             if (lowCount > 0) low = lowSum / lowCount
             if (highCount > 0) high = highSum / highCount
         }
-        // A small natural brightness spread is not evidence of a covered layer.
-        return if (high - low >= MIN_LAYER_BRIGHTNESS_GAP) (low + high) / 2f else null
+
+        var lowCount = 0
+        var highCount = 0
+        values.forEach { value ->
+            if (value < (low + high) / 2f) lowCount++ else highCount++
+        }
+        // Require two real populations; one unusually dark icon must not be
+        // mistaken for a covered layer.
+        return if (high - low >= MIN_LAYER_BRIGHTNESS_GAP &&
+            lowCount >= MIN_DIM_GROUP_SIZE && highCount >= MIN_DIM_GROUP_SIZE
+        ) (low + high) / 2f else null
     }
 
     private fun hasVisualContent(feature: TileFeature): Boolean {
@@ -231,7 +242,8 @@ class TileRecognizer {
         const val CLUSTER_THRESHOLD = 0.91f
         const val MIN_CLUSTER_MARGIN = 0.012f
         const val NEW_CLUSTER_THRESHOLD = 0.84f
-        const val MIN_LAYER_BRIGHTNESS_GAP = 0.12f
+        const val MIN_LAYER_BRIGHTNESS_GAP = 0.16f
+        private const val MIN_DIM_GROUP_SIZE = 3
         const val MIN_ART_VARIANCE = 0.025f
         private const val MAX_PROTOTYPE_WEIGHT = 12
     }
