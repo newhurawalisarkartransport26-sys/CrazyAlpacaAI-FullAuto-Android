@@ -1,4 +1,3 @@
-
 package com.crazyalpaca.ai
 
 import android.app.Activity
@@ -6,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
+import android.provider.Settings
 import android.graphics.Color
 import android.view.Gravity
 import android.widget.Button
@@ -13,25 +13,14 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
-
     private lateinit var status: TextView
-
-    private lateinit var controller: GameController
     private lateinit var scanner: GameScanner
 
-    companion object {
-        private const val REQUEST_CAPTURE = 100
-    }
+    companion object { private const val REQUEST_CAPTURE = 100 }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        controller = GameController()
-
-        scanner = GameScanner(
-            controller,
-            GameConfig()
-        )
+        scanner = GameScanner(GameController(), GameConfig())
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -39,127 +28,105 @@ class MainActivity : Activity() {
             setPadding(30, 30, 30, 30)
             setBackgroundColor(Color.rgb(15, 20, 35))
         }
-
         val title = TextView(this).apply {
             text = "CRAZY ALPACA AI"
             textSize = 28f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         }
-
         status = TextView(this).apply {
-            text = "READY"
-            textSize = 18f
+            text = "READY • 6 × 5 BOARD PROFILE"
+            textSize = 16f
             setTextColor(Color.GREEN)
             gravity = Gravity.CENTER
+            setPadding(0, 24, 0, 24)
         }
 
-        val captureButton = Button(this).apply {
-            text = "ENABLE SCREEN CAPTURE"
-
+        val capture = Button(this).apply {
+            text = "1 • ENABLE SCREEN CAPTURE"
+            setOnClickListener { requestScreenCapture() }
+        }
+        val accessibility = Button(this).apply {
+            text = "2 • ENABLE AUTO TAP"
             setOnClickListener {
-                requestScreenCapture()
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                status.text = "Turn on Crazy Alpaca AI under Downloaded apps"
             }
         }
-
-        val startButton = Button(this).apply {
-            text = "START SCANNING"
-
+        val scan = Button(this).apply {
+            text = "SCAN ONLY"
             setOnClickListener {
                 if (ScreenCaptureService.getLatestFrame() == null) {
                     status.text = "ENABLE SCREEN CAPTURE FIRST"
                     return@setOnClickListener
                 }
-
-                scanner.start()
-                status.text = "SCANNING GAME SCREEN"
+                scanner.start(false)
+                status.text = "SCANNING • AUTO TAP OFF"
             }
         }
-
-        val stopButton = Button(this).apply {
-            text = "STOP SCANNING"
-
+        val auto = Button(this).apply {
+            text = "3 • START FULL AUTO"
+            setOnClickListener {
+                if (ScreenCaptureService.getLatestFrame() == null) {
+                    status.text = "ENABLE SCREEN CAPTURE FIRST"
+                    return@setOnClickListener
+                }
+                if (AlpacaAccessibilityService.instance == null) {
+                    status.text = "ENABLE ACCESSIBILITY FIRST"
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    return@setOnClickListener
+                }
+                scanner.start(true)
+                status.text = "AUTO PLAY RUNNING • WATCH THE GAME"
+            }
+        }
+        val stop = Button(this).apply {
+            text = "STOP"
             setOnClickListener {
                 scanner.stop()
-                status.text = "SCANNING STOPPED"
+                status.text = "STOPPED"
             }
         }
 
         scanner.setListener(object : GameScanner.ScanListener {
-
-            override fun onScreenCaptured(
-                bitmap: android.graphics.Bitmap
-            ) {
-                status.text = "SCREEN SCANNED SUCCESSFULLY"
+            override fun onScreenCaptured(bitmap: android.graphics.Bitmap) {
+                status.text = "SCREEN OK • " + bitmap.width + " × " + bitmap.height
             }
-
-            override fun onScanError(message: String) {
-                status.text = message
-            }
+            override fun onScanError(message: String) { status.text = message }
+            override fun onAutoMove(message: String) { status.text = message }
         })
 
         root.addView(title)
         root.addView(status)
-        root.addView(captureButton)
-        root.addView(startButton)
-        root.addView(stopButton)
-
+        root.addView(capture)
+        root.addView(accessibility)
+        root.addView(scan)
+        root.addView(auto)
+        root.addView(stop)
         setContentView(root)
     }
 
     private fun requestScreenCapture() {
-
-        val manager = getSystemService(
-            Context.MEDIA_PROJECTION_SERVICE
-        ) as MediaProjectionManager
-
-        startActivityForResult(
-            manager.createScreenCaptureIntent(),
-            REQUEST_CAPTURE
-        )
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
     }
 
     @Deprecated("Deprecated Android API")
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?
-    ) {
-        super.onActivityResult(
-            requestCode,
-            resultCode,
-            data
-        )
-
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_CAPTURE) return
-
         if (resultCode == RESULT_OK && data != null) {
-
-            val serviceIntent = Intent(
-                this,
-                ScreenCaptureService::class.java
-            ).apply {
-                putExtra(
-                    ScreenCaptureService.EXTRA_RESULT_CODE,
-                    resultCode
-                )
-
-                putExtra(
-                    ScreenCaptureService.EXTRA_RESULT_DATA,
-                    data
-                )
+            val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
             }
-
             try {
                 startForegroundService(serviceIntent)
                 status.text = "SCREEN CAPTURE ENABLED"
             } catch (e: Exception) {
-                status.text = "ERROR: ${e.message}"
+                status.text = "ERROR: " + e.message
             }
-
-        } else {
-            status.text = "SCREEN CAPTURE DENIED"
-        }
+        } else status.text = "SCREEN CAPTURE DENIED"
     }
 
     override fun onDestroy() {
