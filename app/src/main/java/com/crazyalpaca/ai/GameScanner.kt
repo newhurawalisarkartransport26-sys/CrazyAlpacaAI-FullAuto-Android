@@ -3,6 +3,7 @@ package com.crazyalpaca.ai
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 
 class GameScanner(private val controller: GameController, private val config: GameConfig) {
     interface ScanListener {
@@ -17,6 +18,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
     private var listener: ScanListener? = null
     private val trayMemory = mutableListOf<String>()
     private var lastMoveId: Int? = null
+    private var lastMoveAtMs: Long = 0L
 
     private val scanRunnable = object : Runnable {
         override fun run() {
@@ -26,9 +28,11 @@ class GameScanner(private val controller: GameController, private val config: Ga
                 if (frame != null) {
                     listener?.onScreenCaptured(frame)
                     if (autoPlay) processAutoMove(frame)
-                } else listener?.onScanError("Screen capture unavailable")
+                } else {
+                    listener?.onScanError("Screen capture unavailable")
+                }
             } catch (e: Exception) {
-                listener?.onScanError(e.message ?: "Scanning error")
+                listener?.onScanError("Scan error: " + (e.message ?: e.javaClass.simpleName))
             }
             if (scanning) handler.postDelayed(this, config.scanIntervalMs)
         }
@@ -36,34 +40,58 @@ class GameScanner(private val controller: GameController, private val config: Ga
 
     private fun processAutoMove(frame: Bitmap) {
         if (AlpacaAccessibilityService.instance == null) {
-            listener?.onAutoMove("Enable accessibility service first")
+            listener?.onAutoMove("AUTO PAUSED • enable Accessibility")
             return
         }
         if (trayMemory.size >= config.trayCapacity) {
-            listener?.onAutoMove("Paused: tray safety limit reached")
+            listener?.onAutoMove("PAUSED • tray safety limit reached")
             stop()
             return
         }
+
         val tiles = controller.analyzeBoard(frame, config)
         val move = controller.getBestMove(tiles, trayMemory)
         if (move == null) {
-            listener?.onAutoMove("No safe move • detected " + tiles.size + " tiles")
             lastMoveId = null
+            lastMoveAtMs = 0L
+            val groups = tiles.groupingBy { it.name }.eachCount()
+                .filterValues { it >= 2 }
+                .entries
+                .sortedByDescending { it.value }
+                .take(3)
+                .joinToString { "${it.key}:${it.value}" }
+            listener?.onAutoMove(
+                "NO SAFE MOVE • recognised ${tiles.size} • pairs/triples: " +
+                    if (groups.isBlank()) "none" else groups
+            )
             return
         }
-        if (move.tile.id == lastMoveId) return
+
+        // A tile at the same grid position may be replaced by a newly revealed
+        // tile after a successful tap. Do not permanently lock that position.
+        val now = SystemClock.elapsedRealtime()
+        if (move.tile.id == lastMoveId && now - lastMoveAtMs < SAME_CELL_COOLDOWN_MS) {
+            return
+        }
         lastMoveId = move.tile.id
+        lastMoveAtMs = now
+
+        listener?.onAutoMove(
+            "TAPPING ${move.tile.name} • confidence ${(move.tile.confidence * 100).toInt()}%"
+        )
         controller.executeMove(move) { success ->
             if (success) {
                 trayMemory.add(move.tile.name)
                 if (trayMemory.count { it == move.tile.name } >= 3) {
                     repeat(3) { trayMemory.remove(move.tile.name) }
                 }
-                listener?.onAutoMove("Tapped " + move.tile.name +
-                    " • tray " + trayMemory.size + "/" + config.trayCapacity)
+                listener?.onAutoMove(
+                    "TAP SENT • ${move.tile.name} • tray estimate ${trayMemory.size}/${config.trayCapacity}"
+                )
             } else {
-                listener?.onAutoMove("Tap failed; stopped for safety")
-                stop()
+                listener?.onAutoMove("TAP FAILED • check Accessibility permission")
+                // Allow retry after a short delay rather than permanently blocking the cell.
+                lastMoveAtMs = SystemClock.elapsedRealtime() - SAME_CELL_COOLDOWN_MS
             }
         }
     }
@@ -75,24 +103,21 @@ class GameScanner(private val controller: GameController, private val config: Ga
             listener?.onScanError("Invalid board configuration")
             return
         }
-
-        // Allow switching from scan-only to full-auto without restarting capture.
         if (scanning) {
             autoPlay = auto
-            if (auto) {
-                listener?.onAutoMove("FULL AUTO ENABLED • analysing board")
-            } else {
-                listener?.onAutoMove("SCAN ONLY • auto tap disabled")
-            }
+            listener?.onAutoMove(
+                if (auto) "FULL AUTO ENABLED • analysing board"
+                else "SCAN ONLY • auto tap disabled"
+            )
             return
         }
-
         scanning = true
         autoPlay = auto
         trayMemory.clear()
         lastMoveId = null
+        lastMoveAtMs = 0L
         controller.start()
-        if (auto) listener?.onAutoMove("FULL AUTO STARTED • analysing board")
+        listener?.onAutoMove(if (auto) "FULL AUTO STARTED" else "SCAN ONLY STARTED")
         handler.post(scanRunnable)
     }
 
@@ -101,7 +126,14 @@ class GameScanner(private val controller: GameController, private val config: Ga
         autoPlay = false
         handler.removeCallbacks(scanRunnable)
         controller.stop()
+        listener?.onAutoMove("STOPPED")
     }
 
     fun isScanning(): Boolean = scanning
+
+    companion object {
+        // Gives the game time to animate a tap while allowing newly revealed
+        // tiles in the same grid cell to be selected on later scans.
+        private const val SAME_CELL_COOLDOWN_MS = 1600L
+    }
 }
