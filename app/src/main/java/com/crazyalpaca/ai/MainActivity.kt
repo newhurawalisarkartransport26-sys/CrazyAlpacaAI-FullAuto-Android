@@ -2,32 +2,24 @@
 package com.crazyalpaca.ai
 
 import android.app.Activity
-import android.os.Bundle
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
+import android.os.Bundle
+import android.os.Build
+import android.graphics.Color
+import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.graphics.Color
-import android.view.Gravity
 
 class MainActivity : Activity() {
 
     private lateinit var status: TextView
 
-    private val captureLauncher =
-        registerForActivityResult(
-            android.app.ActivityResultContracts
-                .StartActivityForResult()
-        ) { result ->
-
-            if (result.resultCode == RESULT_OK) {
-                status.text = "Screen permission granted"
-            } else {
-                status.text = "Screen permission denied"
-            }
-        }
+    companion object {
+        private const val REQUEST_CAPTURE = 100
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,30 +38,60 @@ class MainActivity : Activity() {
         }
 
         status = TextView(this).apply {
-            text = "AI ENGINE READY"
+            text = "READY"
             textSize = 18f
             setTextColor(Color.GREEN)
-            setPadding(10, 35, 10, 35)
         }
 
-        val capture = Button(this).apply {
+        val button = Button(this).apply {
             text = "ENABLE SCREEN CAPTURE"
             setOnClickListener {
-                val manager =
-                    getSystemService(
-                        Context.MEDIA_PROJECTION_SERVICE
-                    ) as MediaProjectionManager
+                val manager = getSystemService(
+                    Context.MEDIA_PROJECTION_SERVICE
+                ) as MediaProjectionManager
 
-                captureLauncher.launch(
-                    manager.createScreenCaptureIntent()
+                startActivityForResult(
+                    manager.createScreenCaptureIntent(),
+                    REQUEST_CAPTURE
                 )
             }
         }
 
         root.addView(title)
         root.addView(status)
-        root.addView(capture)
+        root.addView(button)
 
         setContentView(root)
+    }
+
+    @Deprecated("Use Activity Result APIs in a ComponentActivity")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == REQUEST_CAPTURE) {
+            if (resultCode == RESULT_OK && data != null) {
+                val serviceIntent = Intent(
+                    this,
+                    ScreenCaptureService::class.java
+                ).apply {
+                    putExtra("resultCode", resultCode)
+                    putExtra("data", data)
+                }
+
+                if (Build.VERSION.SDK_INT >= 26) {
+                    startForegroundService(serviceIntent)
+                } else {
+                    startService(serviceIntent)
+                }
+
+                status.text = "Permission received"
+            } else {
+                status.text = "Permission denied"
+            }
+        }
     }
 }
