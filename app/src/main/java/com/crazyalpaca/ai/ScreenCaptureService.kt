@@ -38,7 +38,7 @@ class ScreenCaptureService : Service() {
         private var latestFrame: Bitmap? = null
 
         fun getLatestFrame(): Bitmap? {
-            return synchronized(this) {
+            return synchronized(ScreenCaptureService::class.java) {
                 latestFrame?.copy(Bitmap.Config.ARGB_8888, false)
             }
         }
@@ -209,7 +209,7 @@ class ScreenCaptureService : Service() {
 
                     paddedBitmap.recycle()
 
-                    synchronized(this) {
+                    synchronized(ScreenCaptureService::class.java) {
                         latestFrame?.recycle()
                         latestFrame = frame
                     }
@@ -323,7 +323,7 @@ class ScreenCaptureService : Service() {
             mediaProjection?.stop()
             mediaProjection = null
 
-            synchronized(this) {
+            synchronized(ScreenCaptureService::class.java) {
                 latestFrame?.recycle()
                 latestFrame = null
             }
