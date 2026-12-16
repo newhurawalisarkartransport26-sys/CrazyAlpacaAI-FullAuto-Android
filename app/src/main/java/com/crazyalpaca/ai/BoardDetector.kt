@@ -2,6 +2,7 @@
 package com.crazyalpaca.ai
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
 import kotlin.math.roundToInt
 
