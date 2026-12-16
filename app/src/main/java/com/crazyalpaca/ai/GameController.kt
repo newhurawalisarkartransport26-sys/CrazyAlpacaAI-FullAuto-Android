@@ -30,7 +30,7 @@ class GameController {
             cells.mapIndexedNotNull { index, cell ->
                 val match = matches[index] ?: return@mapIndexedNotNull null
                 GameSolver.Tile(cell.row * config.boardColumns + cell.column,
-                    match.name, cell.row, cell.column, match.confidence, true,
+                    match.name, cell.row, cell.column, match.confidence, match.available,
                     cell.bounds.exactCenterX(), cell.bounds.exactCenterY())
             }
         } finally {
