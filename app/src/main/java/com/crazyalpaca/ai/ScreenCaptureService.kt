@@ -16,6 +16,9 @@ import android.os.Build
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import android.graphics.PixelFormat
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 
 class ScreenCaptureService : Service() {
 
@@ -24,6 +27,14 @@ class ScreenCaptureService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
 
     private val channelId = "alpaca_capture"
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var isProcessing = false
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
 
     override fun onStartCommand(
         intent: Intent?,
@@ -31,11 +42,9 @@ class ScreenCaptureService : Service() {
         startId: Int
     ): Int {
 
-        createNotificationChannel()
-
         val notification = Notification.Builder(this, channelId)
             .setContentTitle("Crazy Alpaca AI")
-            .setContentText("Screen capture active")
+            .setContentText("Screen recognition active")
             .setSmallIcon(android.R.drawable.ic_menu_view)
             .build()
 
@@ -43,7 +52,8 @@ class ScreenCaptureService : Service() {
             startForeground(
                 1001,
                 notification,
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                android.content.pm.ServiceInfo
+                    .FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             )
         } else {
             startForeground(1001, notification)
@@ -80,13 +90,14 @@ class ScreenCaptureService : Service() {
     }
 
     private fun startCapture() {
+
         val metrics = DisplayMetrics()
 
         @Suppress("DEPRECATION")
-        val windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
         @Suppress("DEPRECATION")
-        windowManager.defaultDisplay.getRealMetrics(metrics)
+        wm.defaultDisplay.getRealMetrics(metrics)
 
         val width = metrics.widthPixels
         val height = metrics.heightPixels
@@ -99,6 +110,64 @@ class ScreenCaptureService : Service() {
             2
         )
 
+        reader?.setOnImageAvailableListener(
+            { imageReader ->
+
+                if (isProcessing) return@setOnImageAvailableListener
+
+                val image = imageReader.acquireLatestImage()
+                    ?: return@setOnImageAvailableListener
+
+                isProcessing = true
+
+                try {
+                    val plane = image.planes[0]
+                    val buffer = plane.buffer
+                    val pixelStride = plane.pixelStride
+                    val rowStride = plane.rowStride
+
+                    val bitmapWidth = width +
+                        (rowStride - width * pixelStride) /
+                        pixelStride
+
+                    val bitmap = Bitmap.createBitmap(
+                        bitmapWidth,
+                        height,
+                        Bitmap.Config.ARGB_8888
+                    )
+
+                    bitmap.copyPixelsFromBuffer(buffer)
+
+                    val cropped = Bitmap.createBitmap(
+                        bitmap,
+                        0,
+                        0,
+                        width,
+                        height
+                    )
+
+                    val board = BoardRecognizer().analyze(cropped)
+
+                    // Board data is ready for AI processing.
+
+                    cropped.recycle()
+                    bitmap.recycle()
+
+                } catch (e: Exception) {
+                    android.util.Log.e(
+                        "CrazyAlpaca",
+                        "Frame processing error",
+                        e
+                    )
+                } finally {
+                    image.close()
+                    isProcessing = false
+                }
+
+            },
+            handler
+        )
+
         projection?.registerCallback(
             object : MediaProjection.Callback() {
                 override fun onStop() {
@@ -106,7 +175,7 @@ class ScreenCaptureService : Service() {
                     stopSelf()
                 }
             },
-            null
+            handler
         )
 
         virtualDisplay = projection?.createVirtualDisplay(
@@ -117,7 +186,7 @@ class ScreenCaptureService : Service() {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             reader?.surface,
             null,
-            null
+            handler
         )
     }
 
@@ -138,6 +207,7 @@ class ScreenCaptureService : Service() {
         virtualDisplay?.release()
         virtualDisplay = null
 
+        reader?.setOnImageAvailableListener(null, null)
         reader?.close()
         reader = null
 
@@ -150,5 +220,7 @@ class ScreenCaptureService : Service() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onBind(intent: Intent?): IBinder? {
+        return null
+    }
 }
