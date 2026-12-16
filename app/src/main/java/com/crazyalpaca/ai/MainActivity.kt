@@ -5,8 +5,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
-import android.os.Bundle
 import android.os.Build
+import android.os.Bundle
 import android.graphics.Color
 import android.view.Gravity
 import android.widget.Button
@@ -35,16 +35,19 @@ class MainActivity : Activity() {
             text = "CRAZY ALPACA AI"
             textSize = 28f
             setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
         }
 
         status = TextView(this).apply {
             text = "READY"
             textSize = 18f
             setTextColor(Color.GREEN)
+            gravity = Gravity.CENTER
         }
 
         val button = Button(this).apply {
             text = "ENABLE SCREEN CAPTURE"
+
             setOnClickListener {
                 val manager = getSystemService(
                     Context.MEDIA_PROJECTION_SERVICE
@@ -59,39 +62,64 @@ class MainActivity : Activity() {
 
         root.addView(title)
         root.addView(status)
-        root.addView(button)
+
+        root.addView(
+            button,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         setContentView(root)
     }
 
-    @Deprecated("Use Activity Result APIs in a ComponentActivity")
+    @Deprecated("Deprecated in Android API")
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
         data: Intent?
     ) {
-        super.onActivityResult(requestCode, resultCode, data)
+        super.onActivityResult(
+            requestCode,
+            resultCode,
+            data
+        )
 
-        if (requestCode == REQUEST_CAPTURE) {
-            if (resultCode == RESULT_OK && data != null) {
-                val serviceIntent = Intent(
-                    this,
-                    ScreenCaptureService::class.java
-                ).apply {
-                    putExtra("resultCode", resultCode)
-                    putExtra("data", data)
-                }
+        if (requestCode != REQUEST_CAPTURE) return
 
+        if (resultCode == RESULT_OK && data != null) {
+
+            val serviceIntent = Intent(
+                this,
+                ScreenCaptureService::class.java
+            ).apply {
+                putExtra(
+                    ScreenCaptureService.EXTRA_RESULT_CODE,
+                    resultCode
+                )
+
+                putExtra(
+                    ScreenCaptureService.EXTRA_RESULT_DATA,
+                    data
+                )
+            }
+
+            try {
                 if (Build.VERSION.SDK_INT >= 26) {
                     startForegroundService(serviceIntent)
                 } else {
                     startService(serviceIntent)
                 }
 
-                status.text = "Permission received"
-            } else {
-                status.text = "Permission denied"
+                status.text = "SCREEN CAPTURE STARTED"
+
+            } catch (e: Exception) {
+                status.text = "ERROR: ${e.message}"
             }
+
+        } else {
+            status.text = "PERMISSION DENIED"
         }
     }
 }
