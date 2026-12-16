@@ -132,10 +132,6 @@ class TileRecognizer {
         if (bitmaps.isEmpty()) return emptyList()
 
         val present = bitmaps.map { isTilePresent(it) }
-        val luminance = bitmaps.mapIndexed { index, bitmap ->
-            if (present[index]) averageLuminance(bitmap) else Float.NaN
-        }
-        val visibilityCutoff = findDimLayerCutoff(luminance.filter { it.isFinite() })
 
         return bitmaps.mapIndexed { index, bitmap ->
             if (!present[index]) return@mapIndexed null
@@ -162,7 +158,7 @@ class TileRecognizer {
                 cluster.samples += 1
                 name = best.name
                 confidence = best.confidence
-            } else if (best == null || best.confidence < NEW_CLUSTER_THRESHOLD) {
+            } else if (best == null || best.confidence < threshold) {
                 val newName = "visual_" + (clusters.size + 1)
                 clusters.add(ClusterPrototype(newName, feature))
                 name = newName
@@ -171,72 +167,9 @@ class TileRecognizer {
                 return@mapIndexed null
             }
 
-            val available = visibilityCutoff == null ||
-                luminance[index] >= visibilityCutoff
-            RecognitionResult(name, confidence, available)
+            // BoardDetector only returns bright, exposed tile faces.
+            RecognitionResult(name, confidence, true)
         }
-    }
-
-    private fun averageLuminance(bitmap: Bitmap): Float {
-        val left = (bitmap.width * 0.12f).toInt()
-        val top = (bitmap.height * 0.12f).toInt()
-        val right = (bitmap.width * 0.88f).toInt().coerceAtLeast(left + 1)
-        val bottom = (bitmap.height * 0.88f).toInt().coerceAtLeast(top + 1)
-        var total = 0f
-        var count = 0
-        val stepX = (bitmap.width / 12).coerceAtLeast(1)
-        val stepY = (bitmap.height / 12).coerceAtLeast(1)
-        var y = top
-        while (y < bottom) {
-            var x = left
-            while (x < right) {
-                val pixel = bitmap.getPixel(x.coerceAtMost(bitmap.width - 1), y.coerceAtMost(bitmap.height - 1))
-                total += (0.299f * Color.red(pixel) +
-                    0.587f * Color.green(pixel) +
-                    0.114f * Color.blue(pixel)) / 255f
-                count++
-                x += stepX
-            }
-            y += stepY
-        }
-        return if (count == 0) 0f else total / count
-    }
-
-    private fun findDimLayerCutoff(values: List<Float>): Float? {
-        if (values.size < 6) return null
-        var low = values.minOrNull() ?: return null
-        var high = values.maxOrNull() ?: return null
-        if (high - low < MIN_LAYER_BRIGHTNESS_GAP) return null
-
-        repeat(12) {
-            val middle = (low + high) / 2f
-            var lowSum = 0f
-            var highSum = 0f
-            var lowCount = 0
-            var highCount = 0
-            values.forEach { value ->
-                if (value < middle) {
-                    lowSum += value
-                    lowCount++
-                } else {
-                    highSum += value
-                    highCount++
-                }
-            }
-            if (lowCount > 0) low = lowSum / lowCount
-            if (highCount > 0) high = highSum / highCount
-        }
-
-        var lowCount = 0
-        var highCount = 0
-        values.forEach { value ->
-            if (value < (low + high) / 2f) lowCount++ else highCount++
-        }
-        // Require two real populations; one unusually dark icon must not be
-        // mistaken for a covered layer.
-        return if (high - low >= MIN_LAYER_BRIGHTNESS_GAP &&
-            lowCount >= MIN_DIM_GROUP_SIZE && highCount >= MIN_DIM_GROUP_SIZE
-        ) (low + high) / 2f else null
     }
 
     private fun hasVisualContent(feature: TileFeature): Boolean {
@@ -272,9 +205,6 @@ class TileRecognizer {
         const val MIN_MARGIN = 0.025f
         const val CLUSTER_THRESHOLD = 0.91f
         const val MIN_CLUSTER_MARGIN = 0.012f
-        const val NEW_CLUSTER_THRESHOLD = 0.84f
-        const val MIN_LAYER_BRIGHTNESS_GAP = 0.16f
-        private const val MIN_DIM_GROUP_SIZE = 3
         const val MIN_ART_VARIANCE = 0.025f
         private const val MAX_PROTOTYPE_WEIGHT = 12
         private const val MIN_TILE_FACE_RATIO = 0.12f
