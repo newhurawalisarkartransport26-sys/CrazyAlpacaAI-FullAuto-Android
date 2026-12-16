@@ -5,7 +5,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
-import android.os.Build
 import android.os.Bundle
 import android.graphics.Color
 import android.view.Gravity
@@ -17,12 +16,22 @@ class MainActivity : Activity() {
 
     private lateinit var status: TextView
 
+    private lateinit var controller: GameController
+    private lateinit var scanner: GameScanner
+
     companion object {
         private const val REQUEST_CAPTURE = 100
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        controller = GameController()
+
+        scanner = GameScanner(
+            controller,
+            GameConfig()
+        )
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -45,36 +54,72 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
 
-        val button = Button(this).apply {
+        val captureButton = Button(this).apply {
             text = "ENABLE SCREEN CAPTURE"
 
             setOnClickListener {
-                val manager = getSystemService(
-                    Context.MEDIA_PROJECTION_SERVICE
-                ) as MediaProjectionManager
-
-                startActivityForResult(
-                    manager.createScreenCaptureIntent(),
-                    REQUEST_CAPTURE
-                )
+                requestScreenCapture()
             }
         }
 
+        val startButton = Button(this).apply {
+            text = "START SCANNING"
+
+            setOnClickListener {
+                if (ScreenCaptureService.getLatestFrame() == null) {
+                    status.text = "ENABLE SCREEN CAPTURE FIRST"
+                    return@setOnClickListener
+                }
+
+                scanner.start()
+                status.text = "SCANNING GAME SCREEN"
+            }
+        }
+
+        val stopButton = Button(this).apply {
+            text = "STOP SCANNING"
+
+            setOnClickListener {
+                scanner.stop()
+                status.text = "SCANNING STOPPED"
+            }
+        }
+
+        scanner.setListener(object : GameScanner.ScanListener {
+
+            override fun onScreenCaptured(
+                bitmap: android.graphics.Bitmap
+            ) {
+                status.text = "SCREEN SCANNED SUCCESSFULLY"
+            }
+
+            override fun onScanError(message: String) {
+                status.text = message
+            }
+        })
+
         root.addView(title)
         root.addView(status)
-
-        root.addView(
-            button,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
+        root.addView(captureButton)
+        root.addView(startButton)
+        root.addView(stopButton)
 
         setContentView(root)
     }
 
-    @Deprecated("Deprecated in Android API")
+    private fun requestScreenCapture() {
+
+        val manager = getSystemService(
+            Context.MEDIA_PROJECTION_SERVICE
+        ) as MediaProjectionManager
+
+        startActivityForResult(
+            manager.createScreenCaptureIntent(),
+            REQUEST_CAPTURE
+        )
+    }
+
+    @Deprecated("Deprecated Android API")
     override fun onActivityResult(
         requestCode: Int,
         resultCode: Int,
@@ -106,20 +151,19 @@ class MainActivity : Activity() {
             }
 
             try {
-                if (Build.VERSION.SDK_INT >= 26) {
-                    startForegroundService(serviceIntent)
-                } else {
-                    startService(serviceIntent)
-                }
-
-                status.text = "SCREEN CAPTURE STARTED"
-
+                startForegroundService(serviceIntent)
+                status.text = "SCREEN CAPTURE ENABLED"
             } catch (e: Exception) {
                 status.text = "ERROR: ${e.message}"
             }
 
         } else {
-            status.text = "PERMISSION DENIED"
+            status.text = "SCREEN CAPTURE DENIED"
         }
+    }
+
+    override fun onDestroy() {
+        scanner.stop()
+        super.onDestroy()
     }
 }
