@@ -1,39 +1,77 @@
 
 package com.crazyalpaca.ai
 
-import android.app.Service
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
 import android.content.Intent
-import android.media.projection.MediaProjectionManager
-import android.media.projection.MediaProjection
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
-import android.os.IBinder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
 import android.util.DisplayMetrics
 import android.view.WindowManager
-import android.graphics.PixelFormat
-import android.graphics.Bitmap
-import android.os.Handler
-import android.os.Looper
 
 class ScreenCaptureService : Service() {
 
-    private var projection: MediaProjection? = null
-    private var reader: ImageReader? = null
+    companion object {
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_RESULT_DATA = "result_data"
+
+        const val ACTION_STOP =
+            "com.crazyalpaca.ai.STOP_CAPTURE"
+
+        private const val CHANNEL_ID = "alpaca_capture"
+        private const val NOTIFICATION_ID = 1001
+
+        @Volatile
+        private var latestFrame: Bitmap? = null
+
+        fun getLatestFrame(): Bitmap? {
+            return synchronized(this) {
+                latestFrame?.copy(Bitmap.Config.ARGB_8888, false)
+            }
+        }
+    }
+
+    private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
 
-    private val channelId = "alpaca_capture"
-    private val handler = Handler(Looper.getMainLooper())
+    private var captureThread: HandlerThread? = null
+    private var captureHandler: Handler? = null
 
-    private var isProcessing = false
+    private val projectionCallback =
+        object : MediaProjection.Callback() {
+            override fun onStop() {
+                stopCapture()
+                stopSelf()
+            }
+        }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+
+        captureThread = HandlerThread(
+            "CrazyAlpacaCapture"
+        ).apply {
+            start()
+        }
+
+        captureHandler = Handler(
+            captureThread!!.looper
+        )
     }
 
     override fun onStartCommand(
@@ -42,181 +80,266 @@ class ScreenCaptureService : Service() {
         startId: Int
     ): Int {
 
-        val notification = Notification.Builder(this, channelId)
-            .setContentTitle("Crazy Alpaca AI")
-            .setContentText("Screen recognition active")
-            .setSmallIcon(android.R.drawable.ic_menu_view)
-            .build()
-
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(
-                1001,
-                notification,
-                android.content.pm.ServiceInfo
-                    .FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            )
-        } else {
-            startForeground(1001, notification)
-        }
-
-        val resultCode = intent?.getIntExtra("resultCode", 0) ?: 0
-
-        @Suppress("DEPRECATION")
-        val data = if (Build.VERSION.SDK_INT >= 33) {
-            intent?.getParcelableExtra("data", Intent::class.java)
-        } else {
-            intent?.getParcelableExtra("data")
-        }
-
-        if (data == null) {
+        if (intent?.action == ACTION_STOP) {
+            stopCapture()
             stopSelf()
             return START_NOT_STICKY
         }
 
-        val manager = getSystemService(
-            MEDIA_PROJECTION_SERVICE
-        ) as MediaProjectionManager
+        val resultCode = intent?.getIntExtra(
+            EXTRA_RESULT_CODE,
+            0
+        ) ?: 0
 
-        projection = manager.getMediaProjection(resultCode, data)
+        val resultData: Intent? =
+            if (Build.VERSION.SDK_INT >= 33) {
+                intent?.getParcelableExtra(
+                    EXTRA_RESULT_DATA,
+                    Intent::class.java
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                intent?.getParcelableExtra(
+                    EXTRA_RESULT_DATA
+                )
+            }
 
-        if (projection == null) {
+        if (resultCode == 0 || resultData == null) {
             stopSelf()
             return START_NOT_STICKY
         }
 
-        startCapture()
+        try {
+            val notification = createNotification()
+
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+            } else {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification
+                )
+            }
+
+            startCapture(resultCode, resultData)
+
+        } catch (e: Exception) {
+            e.printStackTrace()
+            stopCapture()
+            stopSelf()
+        }
 
         return START_NOT_STICKY
     }
 
-    private fun startCapture() {
+    private fun startCapture(
+        resultCode: Int,
+        resultData: Intent
+    ) {
 
-        val metrics = DisplayMetrics()
+        if (mediaProjection != null) {
+            return
+        }
 
-        @Suppress("DEPRECATION")
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val manager = getSystemService(
+            Context.MEDIA_PROJECTION_SERVICE
+        ) as MediaProjectionManager
 
-        @Suppress("DEPRECATION")
-        wm.defaultDisplay.getRealMetrics(metrics)
+        mediaProjection = manager.getMediaProjection(
+            resultCode,
+            resultData
+        ) ?: throw IllegalStateException(
+            "MediaProjection permission was not granted"
+        )
+
+        val metrics = getScreenMetrics()
 
         val width = metrics.widthPixels
         val height = metrics.heightPixels
         val density = metrics.densityDpi
 
-        reader = ImageReader.newInstance(
+        mediaProjection?.registerCallback(
+            projectionCallback,
+            captureHandler
+        )
+
+        imageReader = ImageReader.newInstance(
             width,
             height,
             PixelFormat.RGBA_8888,
-            2
+            3
         )
 
-        reader?.setOnImageAvailableListener(
-            { imageReader ->
+        imageReader?.setOnImageAvailableListener(
+            { reader ->
 
-                if (isProcessing) return@setOnImageAvailableListener
-
-                val image = imageReader.acquireLatestImage()
+                val image = reader.acquireLatestImage()
                     ?: return@setOnImageAvailableListener
-
-                isProcessing = true
 
                 try {
                     val plane = image.planes[0]
                     val buffer = plane.buffer
+
                     val pixelStride = plane.pixelStride
                     val rowStride = plane.rowStride
 
-                    val bitmapWidth = width +
-                        (rowStride - width * pixelStride) /
-                        pixelStride
+                    val paddedWidth =
+                        rowStride / pixelStride
 
-                    val bitmap = Bitmap.createBitmap(
-                        bitmapWidth,
-                        height,
+                    val paddedBitmap = Bitmap.createBitmap(
+                        paddedWidth,
+                        image.height,
                         Bitmap.Config.ARGB_8888
                     )
 
-                    bitmap.copyPixelsFromBuffer(buffer)
+                    buffer.rewind()
+                    paddedBitmap.copyPixelsFromBuffer(buffer)
 
-                    val cropped = Bitmap.createBitmap(
-                        bitmap,
+                    val frame = Bitmap.createBitmap(
+                        paddedBitmap,
                         0,
                         0,
-                        width,
-                        height
+                        image.width,
+                        image.height
                     )
 
-                    val board = BoardRecognizer().analyze(cropped)
+                    paddedBitmap.recycle()
 
-                    // Board data is ready for AI processing.
-
-                    cropped.recycle()
-                    bitmap.recycle()
+                    synchronized(this) {
+                        latestFrame?.recycle()
+                        latestFrame = frame
+                    }
 
                 } catch (e: Exception) {
-                    android.util.Log.e(
-                        "CrazyAlpaca",
-                        "Frame processing error",
-                        e
-                    )
+                    e.printStackTrace()
                 } finally {
                     image.close()
-                    isProcessing = false
                 }
 
             },
-            handler
+            captureHandler
         )
 
-        projection?.registerCallback(
-            object : MediaProjection.Callback() {
-                override fun onStop() {
-                    releaseCapture()
-                    stopSelf()
-                }
-            },
-            handler
-        )
+        virtualDisplay =
+            mediaProjection?.createVirtualDisplay(
+                "CrazyAlpacaScreen",
+                width,
+                height,
+                density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader?.surface,
+                null,
+                captureHandler
+            )
+    }
 
-        virtualDisplay = projection?.createVirtualDisplay(
-            "CrazyAlpacaCapture",
-            width,
-            height,
-            density,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader?.surface,
-            null,
-            handler
-        )
+    private fun getScreenMetrics(): DisplayMetrics {
+        val metrics = DisplayMetrics()
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            val windowManager =
+                getSystemService(WindowManager::class.java)
+
+            val bounds = windowManager.currentWindowMetrics.bounds
+
+            metrics.widthPixels = bounds.width()
+            metrics.heightPixels = bounds.height()
+
+            metrics.densityDpi =
+                resources.displayMetrics.densityDpi
+        } else {
+            @Suppress("DEPRECATION")
+            val windowManager =
+                getSystemService(
+                    Context.WINDOW_SERVICE
+                ) as WindowManager
+
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.getRealMetrics(
+                metrics
+            )
+        }
+
+        return metrics
     }
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(
-                channelId,
-                "Crazy Alpaca Capture",
+                CHANNEL_ID,
+                "Crazy Alpaca Screen Capture",
                 NotificationManager.IMPORTANCE_LOW
             )
 
-            getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(channel)
+            channel.description =
+                "Keeps screen capture running"
+
+            val manager = getSystemService(
+                NotificationManager::class.java
+            )
+
+            manager.createNotificationChannel(channel)
         }
     }
 
-    private fun releaseCapture() {
-        virtualDisplay?.release()
-        virtualDisplay = null
+    private fun createNotification(): Notification {
+        val builder =
+            if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(this, CHANNEL_ID)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(this)
+            }
 
-        reader?.setOnImageAvailableListener(null, null)
-        reader?.close()
-        reader = null
+        return builder
+            .setContentTitle("Crazy Alpaca AI")
+            .setContentText("Screen capture is active")
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setOngoing(true)
+            .build()
+    }
 
-        projection?.stop()
-        projection = null
+    private fun stopCapture() {
+        try {
+            virtualDisplay?.release()
+            virtualDisplay = null
+
+            imageReader?.setOnImageAvailableListener(
+                null,
+                null
+            )
+
+            imageReader?.close()
+            imageReader = null
+
+            mediaProjection?.unregisterCallback(
+                projectionCallback
+            )
+
+            mediaProjection?.stop()
+            mediaProjection = null
+
+            synchronized(this) {
+                latestFrame?.recycle()
+                latestFrame = null
+            }
+
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
 
     override fun onDestroy() {
-        releaseCapture()
+        stopCapture()
+
+        captureThread?.quitSafely()
+        captureThread = null
+        captureHandler = null
+
         super.onDestroy()
     }
 
