@@ -56,9 +56,28 @@ class TileRecognizer {
         return best
     }
 
+    private fun hasVisualContent(feature: TileFeature): Boolean {
+        var sum = 0f
+        var sumSquares = 0f
+        var count = 0
+        var i = 0
+        while (i < feature.values.size) {
+            val value = feature.values[i]
+            sum += value
+            sumSquares += value * value
+            count++
+            i += 4
+        }
+        if (count == 0) return false
+        val mean = sum / count
+        val variance = (sumSquares / count - mean * mean).coerceAtLeast(0f)
+        return sqrt(variance) >= MIN_ART_VARIANCE
+    }
+
     fun recognizeBatch(bitmaps: List<Bitmap>, threshold: Float = CLUSTER_THRESHOLD): List<RecognitionResult?> {
         return bitmaps.map { bitmap ->
             val feature = extractFeature(bitmap)
+            if (!hasVisualContent(feature)) return@map null
             val best = clusters.map { RecognitionResult(it.name, similarity(feature, it.feature)) }
                 .maxByOrNull { it.confidence }
             if (best != null && best.confidence >= threshold) {
@@ -98,5 +117,6 @@ class TileRecognizer {
         const val MIN_CONFIDENCE = 0.88f
         const val MIN_MARGIN = 0.035f
         const val CLUSTER_THRESHOLD = 0.94f
+        const val MIN_ART_VARIANCE = 0.035f
     }
 }
