@@ -21,17 +21,32 @@ class GameController {
     fun getRecognizedTile(image: Bitmap): TileRecognizer.RecognitionResult? = tileRecognizer.recognize(image)
 
     fun analyzeBoard(screenshot: Bitmap, config: GameConfig): List<GameSolver.Tile> {
-        val cells = detectBoard(screenshot, config.boardRows, config.boardColumns,
-            config.boardLeft, config.boardTop, config.boardRight, config.boardBottom)
+        // The real board is staggered and layered, not a 6x5/8x7 rectangle.
+        // Detect only exposed cream tile faces and tap their measured centres.
+        val cells = boardDetector.detectVisibleTiles(screenshot)
         return try {
-            val matches = if (tileRecognizer.templateCount() > 0)
-                cells.map { if (tileRecognizer.isTilePresent(it.image)) tileRecognizer.recognize(it.image) else null }
-            else tileRecognizer.recognizeBatch(cells.map { it.image })
+            val matches = if (tileRecognizer.templateCount() > 0) {
+                cells.map {
+                    if (tileRecognizer.isTilePresent(it.image)) tileRecognizer.recognize(it.image)
+                    else null
+                }
+            } else {
+                tileRecognizer.recognizeBatch(cells.map { it.image })
+            }
+
             cells.mapIndexedNotNull { index, cell ->
                 val match = matches[index] ?: return@mapIndexedNotNull null
-                GameSolver.Tile(cell.row * config.boardColumns + cell.column,
-                    match.name, cell.row, cell.column, match.confidence, match.available,
-                    cell.bounds.exactCenterX(), cell.bounds.exactCenterY())
+                val stableId = cell.bounds.centerY() * 4096 + cell.bounds.centerX()
+                GameSolver.Tile(
+                    stableId,
+                    match.name,
+                    cell.row,
+                    cell.column,
+                    match.confidence,
+                    true,
+                    cell.bounds.exactCenterX(),
+                    cell.bounds.exactCenterY()
+                )
             }
         } finally {
             boardDetector.releaseCells(cells)
