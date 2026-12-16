@@ -90,22 +90,56 @@ class TileRecognizer {
         return best.copy(available = true)
     }
 
+    /**
+     * Empty board cells are green grass. Real tiles have a cream face or a
+     * darkened covered face; this rejects empty grid positions before clustering.
+     */
+    fun isTilePresent(bitmap: Bitmap): Boolean {
+        if (bitmap.width < 8 || bitmap.height < 8) return false
+        val left = (bitmap.width * 0.13f).toInt()
+        val top = (bitmap.height * 0.12f).toInt()
+        val right = (bitmap.width * 0.87f).toInt().coerceAtLeast(left + 1)
+        val bottom = (bitmap.height * 0.88f).toInt().coerceAtLeast(top + 1)
+        val stepX = (bitmap.width / 30).coerceAtLeast(1)
+        val stepY = (bitmap.height / 30).coerceAtLeast(1)
+        var cream = 0
+        var dark = 0
+        var total = 0
+        var y = top
+        while (y < bottom) {
+            var x = left
+            while (x < right) {
+                val pixel = bitmap.getPixel(x, y)
+                val red = Color.red(pixel)
+                val green = Color.green(pixel)
+                val blue = Color.blue(pixel)
+                if (red > 210 && green > 220 && blue > 160) cream++
+                if (red < 160 && green < 180 && blue < 160) dark++
+                total++
+                x += stepX
+            }
+            y += stepY
+        }
+        if (total == 0) return false
+        return cream.toFloat() / total >= MIN_TILE_FACE_RATIO ||
+            dark.toFloat() / total >= MIN_COVERED_FACE_RATIO
+    }
+
     fun recognizeBatch(
         bitmaps: List<Bitmap>,
         threshold: Float = CLUSTER_THRESHOLD
     ): List<RecognitionResult?> {
         if (bitmaps.isEmpty()) return emptyList()
 
-        // Covered pieces in Crazy Alpaca are visually dimmed. Detect a clear
-        // bright/dim split in the current frame; if no split exists, do not
-        // guess and keep all cells eligible.
-        val luminance = bitmaps.map { averageLuminance(it) }
-        val visibilityCutoff = findDimLayerCutoff(luminance)
+        val present = bitmaps.map { isTilePresent(it) }
+        val luminance = bitmaps.mapIndexed { index, bitmap ->
+            if (present[index]) averageLuminance(bitmap) else Float.NaN
+        }
+        val visibilityCutoff = findDimLayerCutoff(luminance.filter { it.isFinite() })
 
         return bitmaps.mapIndexed { index, bitmap ->
+            if (!present[index]) return@mapIndexed null
             val feature = extractFeature(bitmap)
-            if (!hasVisualContent(feature)) return@mapIndexed null
-
             val ranked = clusters.map {
                 RecognitionResult(it.name, similarity(feature, it.feature))
             }.sortedByDescending { it.confidence }
@@ -119,7 +153,6 @@ class TileRecognizer {
                 (second == null || best.confidence - second.confidence >= MIN_CLUSTER_MARGIN)
             ) {
                 val cluster = clusters.first { it.name == best.name }
-                // Limit prototype drift so one unusual frame cannot poison a class.
                 val old = cluster.feature.values
                 val fresh = feature.values
                 val n = cluster.samples.coerceAtMost(MAX_PROTOTYPE_WEIGHT).toFloat()
@@ -135,8 +168,6 @@ class TileRecognizer {
                 name = newName
                 confidence = 1f
             } else {
-                // Ambiguous near-match: leave it unrecognised rather than
-                // merging two different icons and making an unsafe move.
                 return@mapIndexed null
             }
 
@@ -246,5 +277,7 @@ class TileRecognizer {
         private const val MIN_DIM_GROUP_SIZE = 3
         const val MIN_ART_VARIANCE = 0.025f
         private const val MAX_PROTOTYPE_WEIGHT = 12
+        private const val MIN_TILE_FACE_RATIO = 0.12f
+        private const val MIN_COVERED_FACE_RATIO = 0.20f
     }
 }
