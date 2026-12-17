@@ -122,16 +122,26 @@ class BoardDetector {
      * Detects the exposed tile faces directly instead of assuming a rectangular
      * grid. The WePlay board is layered and staggered, so grid-cell tapping is wrong.
      */
-    fun detectVisibleTiles(screenshot: Bitmap): List<BoardCell> {
+    fun detectVisibleTiles(screenshot: Bitmap): List<BoardCell> =
+        detectTilesInRegion(screenshot, 0.22f, 0.70f)
+
+    fun detectTrayTiles(screenshot: Bitmap): List<BoardCell> =
+        detectTilesInRegion(screenshot, 0.75f, 0.87f)
+
+    private fun detectTilesInRegion(
+        screenshot: Bitmap,
+        topRatio: Float,
+        bottomRatio: Float
+    ): List<BoardCell> {
         val scale = minOf(
             screenshot.width / 1080f,
             screenshot.height / 2400f
         ).coerceAtLeast(0.35f)
 
         val left = (screenshot.width * 0.10f).roundToInt().coerceAtLeast(0)
-        val top = (screenshot.height * 0.22f).roundToInt().coerceAtLeast(0)
+        val top = (screenshot.height * topRatio).roundToInt().coerceAtLeast(0)
         val right = (screenshot.width * 0.90f).roundToInt().coerceAtMost(screenshot.width)
-        val bottom = (screenshot.height * 0.70f).roundToInt().coerceAtMost(screenshot.height)
+        val bottom = (screenshot.height * bottomRatio).roundToInt().coerceAtMost(screenshot.height)
         val regionWidth = right - left
         val regionHeight = bottom - top
         if (regionWidth < 100 || regionHeight < 100) return emptyList()
