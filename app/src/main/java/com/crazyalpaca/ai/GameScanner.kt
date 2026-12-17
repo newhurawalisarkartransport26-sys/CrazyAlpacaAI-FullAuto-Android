@@ -218,8 +218,8 @@ class GameScanner(private val controller: GameController, private val config: Ga
     companion object {
         // Gives the game time to animate a tap while allowing newly revealed
         // tiles in the same grid cell to be selected on later scans.
-        private const val SAME_CELL_COOLDOWN_MS = 1600L
-        private const val TAP_CONFIRM_DELAY_MS = 650L
+        private const val SAME_CELL_COOLDOWN_MS = 450L
+        private const val TAP_CONFIRM_DELAY_MS = 220L
         private const val PIXEL_CHANGE_THRESHOLD = 70
         private const val MIN_CONFIRMED_CHANGE = 0.003f
     }
