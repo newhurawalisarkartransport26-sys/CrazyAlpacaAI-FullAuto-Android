@@ -82,20 +82,12 @@ class GameScanner(private val controller: GameController, private val config: Ga
         val orderTarget = controller.readOrderTarget(frame)
         val move = controller.getBestMove(tiles, trayMemory, orderTarget)
         if (move == null) {
-            if (tryUseRecoveryPower(frame, trayMemory.size)) return
-
+            // Strict triple-only mode: do not use lift/mix powers, do not tap
+            // pairs, and do not fall back to a heuristic pick. Wait for a
+            // verified set of three exposed matching tiles.
             lastMoveId = null
             lastMoveAtMs = 0L
-            val groups = tiles.groupingBy { it.name }.eachCount()
-                .filterValues { it >= 2 }
-                .entries
-                .sortedByDescending { it.value }
-                .take(3)
-                .joinToString { "${it.key}:${it.value}" }
-            listener?.onAutoMove(
-                "NO SAFE MOVE • recognised ${tiles.size} • pairs/triples: " +
-                    if (groups.isBlank()) "none" else groups
-            )
+            listener?.onAutoMove("WAITING FOR VISIBLE TRIPLE • NO TAP • rescanning")
             return
         }
 
