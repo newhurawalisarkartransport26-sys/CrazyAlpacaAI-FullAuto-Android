@@ -125,6 +125,21 @@ class BoardDetector {
     fun detectVisibleTiles(screenshot: Bitmap): List<BoardCell> =
         detectTilesInRegion(screenshot, 0.18f, 0.74f)
 
+    /**
+     * The order icon is shown in the upper-right order panel. Its crop is
+     * deliberately tight so the multiplier text and panel border do not
+     * contaminate the tile identity descriptor.
+     */
+    fun detectOrderTile(screenshot: Bitmap): BoardCell? {
+        val left = (screenshot.width * 0.79f).roundToInt().coerceIn(0, screenshot.width - 1)
+        val top = (screenshot.height * 0.105f).roundToInt().coerceIn(0, screenshot.height - 1)
+        val right = (screenshot.width * 0.88f).roundToInt().coerceIn(left + 1, screenshot.width)
+        val bottom = (screenshot.height * 0.155f).roundToInt().coerceIn(top + 1, screenshot.height)
+        if (right - left < 12 || bottom - top < 12) return null
+        val image = Bitmap.createBitmap(screenshot, left, top, right - left, bottom - top)
+        return BoardCell(-1, -1, Rect(left, top, right, bottom), image)
+    }
+
     fun detectTrayTiles(screenshot: Bitmap): List<BoardCell> {
         // Read each of the seven tray slots independently. A connected-component
         // pass can merge touching cream faces into one oversized component.
