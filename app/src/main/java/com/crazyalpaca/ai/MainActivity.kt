@@ -20,6 +20,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var scanSummary: TextView
     private lateinit var speedButton: Button
+    private lateinit var strategyButton: Button
     private lateinit var traySlots: List<TextView>
     private lateinit var scanner: GameScanner
     private var trayCount = 0
@@ -172,6 +173,12 @@ class MainActivity : Activity() {
         }
         content.addView(auto, fullWidth())
 
+        strategyButton = actionButton("SEARCH STRATEGY  •  PAIR FIRST", Color.rgb(55, 78, 68))
+        strategyButton.setOnClickListener {
+            strategyButton.text = "SEARCH STRATEGY  •  " + scanner.cycleSearchStrategy()
+        }
+        content.addView(strategyButton, fullWidth())
+
         speedButton = actionButton("SPEED  •  NORMAL 1X", Color.rgb(55, 68, 67))
         speedButton.setOnClickListener {
             val label = scanner.cycleSpeed()
@@ -180,7 +187,7 @@ class MainActivity : Activity() {
         content.addView(speedButton, fullWidth())
 
         content.addView(TextView(this).apply {
-            text = "Logic: exposed-tile matching • triple-first planning • 7-slot tray safety • rescan after every move"
+            text = "NB-style backtracking • reversible triple clearing • strategy ordering • 7-slot safety • rescan after every tap"
             textSize = 11f
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(133, 164, 151))
