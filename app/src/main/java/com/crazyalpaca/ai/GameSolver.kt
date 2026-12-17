@@ -1,6 +1,13 @@
 package com.crazyalpaca.ai
 
-/** Fast tactical planner for the seven-slot triple-match rack. */
+/**
+ * Risk-aware planner for WePlay Alpaca Challenge.
+ *
+ * The board detector supplies currently exposed tiles only. Hidden tiles are
+ * deliberately not guessed: after every tap the scanner must capture the new
+ * board and plan again. A short beam search plans the best sequence possible
+ * from the currently visible set while respecting the seven-slot rack.
+ */
 class GameSolver {
     data class Tile(
         val id: Int, val name: String, val row: Int, val column: Int,
@@ -11,6 +18,14 @@ class GameSolver {
 
     private val selectedTiles = mutableListOf<Tile>()
 
+    private data class SearchState(
+        val board: Map<String, Int>,
+        val rack: Map<String, Int>,
+        val score: Float,
+        val firstType: String?,
+        val depth: Int
+    )
+
     fun findBestMove(
         board: List<Tile>,
         tray: List<String> = emptyList(),
@@ -18,115 +33,134 @@ class GameSolver {
     ): Move? {
         val available = board.filter {
             it.available && it.confidence >= MIN_CONFIDENCE &&
-                it.name.isNotBlank() && it.screenX.isFinite() && it.screenY.isFinite()
+                it.name.isNotBlank() && it.screenX.isFinite() && it.screenY.isFinite() &&
+                !it.name.startsWith(UNKNOWN_PREFIX)
         }
         if (available.isEmpty()) return null
 
         val boardCounts = available.groupingBy { it.name }.eachCount()
         val trayCounts = tray.groupingBy { it }.eachCount()
+        val rackSize = tray.size
 
-        // FIRST PRIORITY: finish any triple that can be cleared with one tap.
-        // Do this before considering pairs, objectives, or any new tray tile.
-        val immediateTriple = boardCounts.entries
-            .filter { (trayCounts[it.key] ?: 0) + it.value >= 3 && it.value > 0 }
-            .maxByOrNull { entry ->
-                (trayCounts[entry.key] ?: 0) * 100 +
-                    entry.value * 10 + objectiveBonus(entry.key, orderTarget)
-            }
-            ?.key
-
-        if (immediateTriple != null) {
-            val tripleTile = available
-                .filter { it.name == immediateTriple }
-                .maxByOrNull { tile ->
-                    tile.confidence * 100f - distanceFromCentre(tile, available) * 0.015f
-                } ?: return null
-            return Move(
-                tripleTile,
-                (trayCounts[immediateTriple] ?: 0) + (boardCounts[immediateTriple] ?: 0),
-                1000f
-            )
+        // Absolute priority: if one tap completes a set using the live rack,
+        // do it before considering every other strategy.
+        val completingTypes = boardCounts.keys.filter { type ->
+            (trayCounts[type] ?: 0) >= 2 && (boardCounts[type] ?: 0) >= 1
         }
-
-        // A full tray is not a reason to skip a valid triple clear. If no
-        // immediate triple exists, do not add another tile to a full tray.
-        if (tray.size >= TRAY_CAPACITY) return null
-
-        // No triple is currently available. Only now may the planner consider
-        // building a pair for a later clear.
-        val rackPair = trayCounts.entries
-            .filter { it.value == 2 && (boardCounts[it.key] ?: 0) > 0 }
-            .maxByOrNull { (boardCounts[it.key] ?: 0) + objectiveBonus(it.key, orderTarget) }
-            ?.key
-
-        // A rack singleton is worth taking only when two matching board tiles exist.
-        val rackSingle = trayCounts.entries
-            .filter { it.value == 1 && (boardCounts[it.key] ?: 0) >= 2 }
-            .maxByOrNull { (boardCounts[it.key] ?: 0) + objectiveBonus(it.key, orderTarget) }
-            ?.key
-
-        // Clear visible triples before opening any new group in the rack.
-        val visibleTriple = boardCounts.entries
-            .filter { it.value >= 3 }
-            .maxByOrNull { it.value + objectiveBonus(it.key, orderTarget) }
-            ?.key
-
-        // Quest target is considered only after immediately-clearing triples.
-        val objectiveTriple = orderTarget?.takeIf {
-            (boardCounts[it] ?: 0) + (trayCounts[it] ?: 0) >= 3 &&
-                (boardCounts[it] ?: 0) > 0
-        }
-
-        // Emergency rack policy: once five slots are occupied, only tap
-        // a tile that completes a triple immediately. Never add a new pair
-        // or singleton and risk filling the last two slots.
-        if (tray.size >= SAFE_TRAY_LIMIT) {
-            val emergencyType = rackPair ?: rackSingle ?: visibleTriple ?: objectiveTriple
-                ?: return null
-            val emergencyTile = available
-                .filter { it.name == emergencyType }
-                .maxByOrNull { it.confidence * 100f - distanceFromCentre(it, available) * 0.015f }
-                ?: return null
-            return Move(
-                emergencyTile,
-                (trayCounts[emergencyType] ?: 0) + (boardCounts[emergencyType] ?: 0),
-                1000f
-            )
-        }
-
-        // With enough free space, build deliberate pairs instead of scattering
-        // unrelated singles across the tray.
-        val objectivePair = orderTarget?.takeIf {
-            (boardCounts[it] ?: 0) > 0 &&
-                (boardCounts[it] ?: 0) + (trayCounts[it] ?: 0) >= 2
-        }
-        val boardPair = boardCounts.entries
-            .filter { it.value == 2 }
-            .maxByOrNull { it.value + objectiveBonus(it.key, orderTarget) }
-            ?.key
-
-        val plannedType = rackPair ?: rackSingle ?: visibleTriple ?:
-            objectiveTriple ?: objectivePair ?: boardPair ?: run {
-                // If every visible type is a singleton, select the type that
-                // preserves the most future options; never use random ordering.
-                if (tray.size >= 5) return null
-                boardCounts.entries
-                    .filter { it.value > 0 }
-                    .maxByOrNull { entry ->
-                        entry.value * 12 +
-                            (trayCounts[entry.key] ?: 0) * 8 +
-                            objectiveBonus(entry.key, orderTarget)
-                    }?.key
+        if (completingTypes.isNotEmpty()) {
+            val type = completingTypes.maxByOrNull { key ->
+                (trayCounts[key] ?: 0) * 100 +
+                    (boardCounts[key] ?: 0) * 10 + objectiveBonus(key, orderTarget)
             } ?: return null
+            return makeMove(type, available, boardCounts, trayCounts, 10000f)
+        }
 
-        val candidates = available.filter { it.name == plannedType }
-        val chosen = candidates.maxByOrNull { tile ->
-            tile.confidence * 100f - distanceFromCentre(tile, available) * 0.015f
+        // If the rack is full, never add a tile. The only legal rescue is a
+        // one-tap triple, handled above.
+        if (rackSize >= TRAY_CAPACITY) return null
+
+        // Search up to one rack's worth of moves. This can see plans such as
+        // "take these three visible carrots" or "finish the pair already in
+        // the rack", rather than greedily choosing the first detected tile.
+        val firstType = searchFirstMove(boardCounts, trayCounts, orderTarget)
+        if (firstType != null) {
+            val plannedScore = if ((trayCounts[firstType] ?: 0) == 2) 1000f else 100f
+            return makeMove(firstType, available, boardCounts, trayCounts, plannedScore)
+        }
+
+        return null
+    }
+
+    private fun searchFirstMove(
+        initialBoard: Map<String, Int>,
+        initialRack: Map<String, Int>,
+        orderTarget: String?
+    ): String? {
+        var beam = listOf(
+            SearchState(initialBoard, initialRack, 0f, null, 0)
+        )
+        var best: SearchState? = null
+
+        repeat(SEARCH_DEPTH) {
+            val expanded = ArrayList<SearchState>()
+            for (state in beam) {
+                val occupied = state.rack.values.sum()
+                if (occupied >= TRAY_CAPACITY) continue
+
+                for ((type, remaining) in state.board) {
+                    if (remaining <= 0) continue
+                    val nextBoard = state.board.toMutableMap()
+                    nextBoard[type] = remaining - 1
+                    if (nextBoard[type] == 0) nextBoard.remove(type)
+
+                    val nextRack = state.rack.toMutableMap()
+                    val newCount = (nextRack[type] ?: 0) + 1
+                    var reward = 2f + objectiveBonus(type, orderTarget) * 0.12f
+
+                    if (newCount >= 3) {
+                        nextRack.remove(type)
+                        reward += TRIPLE_REWARD
+                    } else {
+                        nextRack[type] = newCount
+                        reward += if (newCount == 2) PAIR_REWARD else SINGLE_REWARD
+                    }
+
+                    val next = SearchState(
+                        nextBoard,
+                        nextRack,
+                        state.score + reward + rackHeuristic(nextRack),
+                        state.firstType ?: type,
+                        state.depth + 1
+                    )
+                    expanded.add(next)
+                }
+            }
+            if (expanded.isEmpty()) return@repeat
+
+            val ranked = expanded
+                .distinctBy { stateKey(it) }
+                .sortedByDescending { it.score + it.depth * 0.25f }
+            beam = ranked.take(BEAM_WIDTH)
+            val candidate = beam.maxByOrNull { it.score + it.depth * 0.25f }
+            if (candidate != null &&
+                (best == null || candidate.score + candidate.depth * 0.25f >
+                    best!!.score + best!!.depth * 0.25f)
+            ) best = candidate
+        }
+        return best?.firstType
+    }
+
+    private fun stateKey(state: SearchState): String =
+        state.board.toSortedMap().toString() + "|" + state.rack.toSortedMap().toString() +
+            "|" + state.firstType
+
+    private fun rackHeuristic(rack: Map<String, Int>): Float {
+        var value = -rack.values.sum() * RACK_SLOT_PENALTY
+        for (count in rack.values) {
+            value += when (count) {
+                2 -> PAIR_HEURISTIC
+                1 -> SINGLE_HEURISTIC
+                else -> 0f
+            }
+        }
+        return value
+    }
+
+    private fun makeMove(
+        type: String,
+        available: List<Tile>,
+        boardCounts: Map<String, Int>,
+        trayCounts: Map<String, Int>,
+        score: Float
+    ): Move? {
+        val chosen = available.filter { it.name == type }.maxByOrNull { tile ->
+            tile.confidence * 100f - distanceFromCentre(tile, available) * 0.01f
         } ?: return null
-        val expected = (trayCounts[plannedType] ?: 0) + (boardCounts[plannedType] ?: 0)
-        val clearsNow = (trayCounts[plannedType] ?: 0) + 1 >= 3 ||
-            (trayCounts[plannedType] ?: 0) + (boardCounts[plannedType] ?: 0) >= 3
-        return Move(chosen, expected, if (clearsNow) 1000f else 100f + expected)
+        return Move(
+            chosen,
+            (trayCounts[type] ?: 0) + (boardCounts[type] ?: 0),
+            score
+        )
     }
 
     private fun objectiveBonus(type: String, target: String?): Int =
@@ -145,6 +179,14 @@ class GameSolver {
     companion object {
         const val MIN_CONFIDENCE = 0.82f
         private const val TRAY_CAPACITY = 7
-        private const val SAFE_TRAY_LIMIT = 5
+        private const val UNKNOWN_PREFIX = "__unknown_tray_"
+        private const val SEARCH_DEPTH = 7
+        private const val BEAM_WIDTH = 64
+        private const val TRIPLE_REWARD = 180f
+        private const val PAIR_REWARD = 30f
+        private const val SINGLE_REWARD = -12f
+        private const val RACK_SLOT_PENALTY = 4f
+        private const val PAIR_HEURISTIC = 24f
+        private const val SINGLE_HEURISTIC = -10f
     }
 }
