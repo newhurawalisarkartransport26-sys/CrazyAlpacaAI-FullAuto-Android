@@ -80,6 +80,11 @@ class PowerUpManager {
         }
         if (white < 8) return null
         val zeroSimilarity = 1f - mismatch.toFloat() / total
-        return if (zeroSimilarity >= 0.94f) 0 else 1
+
+        // Fail closed: the old fallback treated every unreadable or non-zero
+        // glyph as "1", which could fire a recovery power when the counter was
+        // actually zero. Until a positive digit is positively identified, do
+        // not automate a power tap. Normal tile matching remains unaffected.
+        return if (zeroSimilarity >= 0.94f) 0 else null
     }
 }
