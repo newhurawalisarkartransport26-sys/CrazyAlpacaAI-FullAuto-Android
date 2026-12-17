@@ -16,11 +16,22 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var scanner: GameScanner
 
-    companion object { private const val REQUEST_CAPTURE = 100 }
+    companion object {
+        private const val REQUEST_CAPTURE = 100
+        @Volatile private var sharedScanner: GameScanner? = null
+
+        fun getSharedScanner(): GameScanner {
+            return sharedScanner ?: synchronized(this) {
+                sharedScanner ?: GameScanner(GameController(), GameConfig()).also {
+                    sharedScanner = it
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        scanner = GameScanner(GameController(), GameConfig())
+        scanner = getSharedScanner()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -130,7 +141,12 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        scanner.stop()
+        // Keep scanning available while the user switches to the game.
+        scanner.setListener(object : GameScanner.ScanListener {
+            override fun onScreenCaptured(bitmap: android.graphics.Bitmap) {}
+            override fun onScanError(message: String) {}
+            override fun onAutoMove(message: String) {}
+        })
         super.onDestroy()
     }
 }
