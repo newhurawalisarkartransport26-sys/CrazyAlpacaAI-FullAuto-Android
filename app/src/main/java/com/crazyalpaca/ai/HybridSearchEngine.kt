@@ -93,6 +93,12 @@ class HybridSearchEngine(
             return GameSolver.Move(tile, 3, 100_000f + remaining[type])
         }
 
+        // STRICT TRIPLE-ONLY MODE:
+        // Never use search heuristics to select a different tile. If there is
+        // no fully exposed triple (and no active triple being completed above),
+        // wait for the board to change instead of making a speculative move.
+        return null
+
         val target = normalize(orderTarget.orEmpty())
         val roots = orderCandidates(
             names.indices.filter { remaining[it] > 0 }, names, remaining, rack, visible, strategy, target
