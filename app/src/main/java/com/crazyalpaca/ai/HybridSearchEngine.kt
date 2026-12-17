@@ -54,6 +54,20 @@ class HybridSearchEngine(
         val unknown = tray.count { it.startsWith(UNKNOWN_PREFIX) }
         if (rack.sum() + unknown > TRAY_CAPACITY) return null
 
+        // HARD PRIORITY: if three identical tiles can be completed using
+        // currently exposed tiles plus the tray, do not consider any other
+        // item. Return one tile only; caller must rescan after the tap.
+        val readyTriples = names.indices.filter { remaining[it] + rack[it] >= 3 }
+        if (readyTriples.isNotEmpty()) {
+            val type = readyTriples.maxWithOrNull(
+                compareBy<Int> { rack[it] }
+                    .thenBy { remaining[it] }
+                    .thenBy { if (names[it] == normalize(orderTarget.orEmpty())) 1 else 0 }
+            ) ?: return null
+            val tile = physicalTile(names[type], visible, strategy) ?: return null
+            return GameSolver.Move(tile, 3, 100_000f + rack[type] * 100f + remaining[type])
+        }
+
         val target = normalize(orderTarget.orEmpty())
         val roots = orderCandidates(
             names.indices.filter { remaining[it] > 0 }, names, remaining, rack, visible, strategy, target
