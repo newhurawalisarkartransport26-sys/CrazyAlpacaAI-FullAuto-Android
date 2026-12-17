@@ -102,7 +102,7 @@ class TileRecognizer {
         val best = ranked.firstOrNull() ?: return null
         val second = ranked.getOrNull(1)
         if (best.confidence < threshold) return null
-        if (second != null && best.confidence - second.confidence < 0.008f) return null
+        if (second != null && best.confidence - second.confidence < MIN_TRAY_MATCH_MARGIN) return null
         return best
     }
 
@@ -165,13 +165,18 @@ class TileRecognizer {
                 (second == null || best.confidence - second.confidence >= MIN_CLUSTER_MARGIN)
             ) {
                 val cluster = clusters.first { it.name == best.name }
-                val old = cluster.feature.values
-                val fresh = feature.values
-                val n = cluster.samples.coerceAtMost(MAX_PROTOTYPE_WEIGHT).toFloat()
-                cluster.feature = TileFeature(
-                    FloatArray(old.size) { i -> (old[i] * n + fresh[i]) / (n + 1f) }
-                )
-                cluster.samples += 1
+                // Only let very strong matches update a prototype. A merely
+                // acceptable match may be a different icon with similar colours;
+                // learning from it would gradually merge unrelated tile types.
+                if (best.confidence >= PROTOTYPE_UPDATE_CONFIDENCE) {
+                    val old = cluster.feature.values
+                    val fresh = feature.values
+                    val n = cluster.samples.coerceAtMost(MAX_PROTOTYPE_WEIGHT).toFloat()
+                    cluster.feature = TileFeature(
+                        FloatArray(old.size) { i -> (old[i] * n + fresh[i]) / (n + 1f) }
+                    )
+                    cluster.samples += 1
+                }
                 name = best.name
                 confidence = best.confidence
             } else if (best == null || best.confidence < threshold) {
@@ -219,10 +224,12 @@ class TileRecognizer {
     companion object {
         const val MIN_CONFIDENCE = 0.82f
         const val MIN_MARGIN = 0.025f
-        const val CLUSTER_THRESHOLD = 0.86f
-        const val MIN_CLUSTER_MARGIN = 0.008f
+        const val CLUSTER_THRESHOLD = 0.82f
+        const val MIN_CLUSTER_MARGIN = 0.004f
         const val MIN_ART_VARIANCE = 0.025f
         private const val MAX_PROTOTYPE_WEIGHT = 12
+        private const val PROTOTYPE_UPDATE_CONFIDENCE = 0.91f
+        private const val MIN_TRAY_MATCH_MARGIN = 0.004f
         private const val MIN_TILE_FACE_RATIO = 0.07f
         private const val MIN_COVERED_FACE_RATIO = 0.12f
     }
