@@ -33,3 +33,8 @@ The upstream SheepNSheep projects operate on game-specific map data. Crazy Alpac
 ## Build and tests
 
 GitHub Actions runs unit tests and assembles a debug APK on pushes to `fresh-solver-v1`. A successful build artifact is a debug APK for installation/testing, not a claim of guaranteed live-game completion.
+
+
+### Triple-first selection rule
+
+The planner now applies a strict immediate-match override before either hybrid search strategy runs: if any currently exposed tile type plus the recognized tray contains at least three identical tiles, it selects that type first and does not compare unrelated candidates. It returns one physical tile tap at a time; after the tap, the screen must be captured and recognized again before selecting the next member of the triple. Unknown tray icons consume capacity but never count as a match.
