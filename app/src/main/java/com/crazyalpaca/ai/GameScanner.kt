@@ -71,38 +71,16 @@ class GameScanner(private val controller: GameController, private val config: Ga
         trayMemory.addAll(observedTray)
 
         if (trayMemory.size >= config.trayCapacity) {
-            // Keep scanning while full so a clear or manual correction can be
-            // detected on the next frame. Never send another risky tap.
-            listener?.onAutoMove("TRAY FULL • waiting for a clear • ${trayMemory.size}/${config.trayCapacity}")
+            if (!tryUseRecoveryPower(frame, trayMemory.size)) {
+                listener?.onAutoMove("TRAY FULL • no recovery power available • waiting")
+            }
             return
         }
 
         val orderTarget = controller.readOrderTarget(frame)
         val move = controller.getBestMove(tiles, trayMemory, orderTarget)
         if (move == null) {
-            // Use only the two recovery powers whose purpose can be inferred
-            // from their on-screen icons: lift a tray item when crowded, or
-            // shuffle when the board has no safe move. Never auto-fire hammer.
-            val now = SystemClock.elapsedRealtime()
-            val power = controller.choosePowerAction(frame, trayMemory.size)
-            if (power != null && now - lastPowerAtMs >= POWER_COOLDOWN_MS) {
-                lastPowerAtMs = now
-                moveInFlight = true
-                val label = if (power == PowerUpManager.Action.LIFT) "LIFT" else "MIX"
-                listener?.onAutoMove("USING $label POWER • tray ${trayMemory.size}/7")
-                controller.executePowerAction(power, frame.width, frame.height) { success ->
-                    if (success) {
-                        handler.postDelayed({
-                            moveInFlight = false
-                            listener?.onAutoMove("$label POWER SENT • rescanning board")
-                        }, POWER_SETTLE_DELAY_MS)
-                    } else {
-                        moveInFlight = false
-                        listener?.onAutoMove("$label POWER TAP FAILED • paused for safety")
-                    }
-                }
-                return
-            }
+            if (tryUseRecoveryPower(frame, trayMemory.size)) return
 
             lastMoveId = null
             lastMoveAtMs = 0L
@@ -182,6 +160,28 @@ class GameScanner(private val controller: GameController, private val config: Ga
         }
     }
 
+
+    private fun tryUseRecoveryPower(frame: Bitmap, traySize: Int): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPowerAtMs < POWER_COOLDOWN_MS) return false
+        val power = controller.choosePowerAction(frame, traySize) ?: return false
+        lastPowerAtMs = now
+        moveInFlight = true
+        val label = if (power == PowerUpManager.Action.LIFT) "LIFT" else "MIX"
+        listener?.onAutoMove("USING $label POWER • tray $traySize/7")
+        controller.executePowerAction(power, frame.width, frame.height) { success ->
+            if (success) {
+                handler.postDelayed({
+                    moveInFlight = false
+                    listener?.onAutoMove("$label POWER SENT • rescanning board")
+                }, POWER_SETTLE_DELAY_MS)
+            } else {
+                moveInFlight = false
+                listener?.onAutoMove("$label POWER TAP FAILED • paused for safety")
+            }
+        }
+        return true
+    }
 
     private fun captureVerificationPatch(bitmap: Bitmap, tileX: Float, tileY: Float): IntArray {
         val values = ArrayList<Int>(4000)
