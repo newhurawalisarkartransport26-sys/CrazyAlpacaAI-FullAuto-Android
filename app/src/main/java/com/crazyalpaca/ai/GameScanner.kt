@@ -55,15 +55,23 @@ class GameScanner(private val controller: GameController, private val config: Ga
             listener?.onAutoMove("AUTO PAUSED • enable Accessibility")
             return
         }
+        val tiles = controller.analyzeBoard(frame, config)
+
+        // Re-read the real tray from the same captured frame. This corrects
+        // memory after a restart and detects triples clearing from the tray.
+        val observedTray = controller.readTray(frame)
+        if (observedTray != null) {
+            trayMemory.clear()
+            trayMemory.addAll(observedTray)
+        }
+
         if (trayMemory.size >= config.trayCapacity) {
-            // Keep scanning while the tray is full. A hard stop prevents the
-            // scanner from noticing a match/clear or a user correction.
-            // Never risk another pick until the observed tray has room.
+            // Keep scanning while full so a clear or manual correction can be
+            // detected on the next frame. Never send another risky tap.
             listener?.onAutoMove("TRAY FULL • waiting for a clear • ${trayMemory.size}/${config.trayCapacity}")
             return
         }
 
-        val tiles = controller.analyzeBoard(frame, config)
         val move = controller.getBestMove(tiles, trayMemory)
         if (move == null) {
             lastMoveId = null
