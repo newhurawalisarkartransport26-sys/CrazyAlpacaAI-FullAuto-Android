@@ -148,7 +148,7 @@ class GameSolver {
     fun reset() { selectedTiles.clear() }
 
     companion object {
-        const val MIN_CONFIDENCE = 0.88f
+        const val MIN_CONFIDENCE = 0.82f
         private const val TRAY_CAPACITY = 7
         private const val MAX_SAFE_TRAY_SIZE = 5
         private const val LOOKAHEAD_PICKS = 8
