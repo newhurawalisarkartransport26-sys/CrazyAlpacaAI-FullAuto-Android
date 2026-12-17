@@ -26,6 +26,17 @@ class TileRecognizer {
     private val templates = mutableListOf<TileTemplate>()
     private val clusters = mutableListOf<ClusterPrototype>()
 
+    /**
+     * Names used by the Crazy Alpaca board. These are valid template labels;
+     * a name is only assigned when a matching visual template has been learned.
+     * Without a reference crop, the recognizer keeps a visual_N identity rather
+     * than guessing that a colour/shape is a particular object.
+     */
+    val supportedItemNames: List<String> = listOf(
+        "diamond", "pea", "leaf", "carrot", "socks", "barbeque",
+        "cake", "cotton", "fork", "glove", "cheese", "wool", "milk"
+    )
+
     // Sample the centre of each tile to reduce contamination from neighbours.
     // A coarse colour/shape signature is more tolerant of small crop offsets.
     fun extractFeature(bitmap: Bitmap): TileFeature {
@@ -171,6 +182,21 @@ class TileRecognizer {
                 return@mapIndexed RecognitionResult(DIAMOND_NAME, 0.99f, true)
             }
             val feature = extractFeature(bitmap)
+
+            // Prefer a high-confidence named template when one exists. This
+            // allows board and tray icons to share the same semantic identity.
+            val namedMatches = templates
+                .filter { it.name.lowercase() in supportedItemNames }
+                .map { RecognitionResult(it.name.lowercase(), similarity(feature, it.feature)) }
+                .sortedByDescending { it.confidence }
+            val namedBest = namedMatches.firstOrNull()
+            val namedSecond = namedMatches.getOrNull(1)
+            if (namedBest != null && namedBest.confidence >= MIN_CONFIDENCE &&
+                (namedSecond == null || namedBest.confidence - namedSecond.confidence >= MIN_MARGIN)
+            ) {
+                return@mapIndexed namedBest
+            }
+
             val ranked = clusters.map {
                 RecognitionResult(it.name, similarity(feature, it.feature))
             }.sortedByDescending { it.confidence }
