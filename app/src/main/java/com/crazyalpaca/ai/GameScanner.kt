@@ -319,6 +319,12 @@ class GameScanner(private val controller: GameController, private val config: Ga
         return label
     }
 
+    fun cycleSearchStrategy(): String {
+        val label = controller.cycleSearchStrategy()
+        listener?.onAutoMove("SEARCH STRATEGY • $label")
+        return label
+    }
+
     fun getSpeedLabel(): String = when (speedLevel) {
         1 -> "FAST 2X"
         2 -> "TURBO 3X"
