@@ -95,10 +95,15 @@ class MainActivity : Activity() {
             }
         }
         val stop = Button(this).apply {
-            text = "STOP"
+            text = "■  STOP AUTO PLAY"
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(210, 35, 45))
+            minHeight = 58
+            isAllCaps = true
             setOnClickListener {
                 scanner.stop()
-                status.text = "STOPPED"
+                status.text = "STOPPED • AUTO TAP DISABLED"
             }
         }
 
@@ -112,11 +117,14 @@ class MainActivity : Activity() {
 
         root.addView(title)
         root.addView(status)
+        // Keep the emergency stop control at the top of the control stack.
+        root.addView(stop, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 64
+        ))
         root.addView(capture)
         root.addView(accessibility)
         root.addView(scan)
         root.addView(auto)
-        root.addView(stop)
         setContentView(root)
 
         if (intent.getBooleanExtra(EXTRA_REQUEST_CAPTURE, false)) {
