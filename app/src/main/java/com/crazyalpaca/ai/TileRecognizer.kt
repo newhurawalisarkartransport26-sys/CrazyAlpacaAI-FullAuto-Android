@@ -95,6 +95,7 @@ class TileRecognizer {
     // tray background would otherwise poison the board's visual prototypes.
     fun recognizeKnown(bitmap: Bitmap, threshold: Float = 0.78f): RecognitionResult? {
         if (clusters.isEmpty()) return null
+        if (isDiamond(bitmap) && clusters.any { it.name == DIAMOND_NAME }) return RecognitionResult(DIAMOND_NAME, 0.99f)
         val feature = extractFeature(bitmap)
         val ranked = clusters.map {
             RecognitionResult(it.name, similarity(feature, it.feature))
@@ -151,6 +152,16 @@ class TileRecognizer {
 
         return bitmaps.mapIndexed { index, bitmap ->
             if (!present[index]) return@mapIndexed null
+            if (isDiamond(bitmap)) {
+                val existing = clusters.firstOrNull { it.name == DIAMOND_NAME }
+                val feature = extractFeature(bitmap)
+                if (existing == null) clusters.add(ClusterPrototype(DIAMOND_NAME, feature))
+                else if (similarity(feature, existing.feature) >= PROTOTYPE_UPDATE_CONFIDENCE) {
+                    existing.feature = feature
+                    existing.samples++
+                }
+                return@mapIndexed RecognitionResult(DIAMOND_NAME, 0.99f, true)
+            }
             val feature = extractFeature(bitmap)
             val ranked = clusters.map {
                 RecognitionResult(it.name, similarity(feature, it.feature))
@@ -193,6 +204,31 @@ class TileRecognizer {
         }
     }
 
+    private fun isDiamond(bitmap: Bitmap): Boolean {
+        if (bitmap.width < 12 || bitmap.height < 12) return false
+        val left = (bitmap.width * 0.22f).toInt()
+        val right = (bitmap.width * 0.78f).toInt()
+        val top = (bitmap.height * 0.20f).toInt()
+        val bottom = (bitmap.height * 0.80f).toInt()
+        var purple = 0
+        var sampled = 0
+        val stepX = (bitmap.width / 24).coerceAtLeast(1)
+        val stepY = (bitmap.height / 24).coerceAtLeast(1)
+        var y = top
+        while (y < bottom) {
+            var x = left
+            while (x < right) {
+                val hsv = FloatArray(3)
+                Color.colorToHSV(bitmap.getPixel(x, y), hsv)
+                if (hsv[0] in 245f..315f && hsv[1] > 0.34f && hsv[2] > 0.28f) purple++
+                sampled++
+                x += stepX
+            }
+            y += stepY
+        }
+        return sampled > 0 && purple.toFloat() / sampled >= DIAMOND_PURPLE_RATIO
+    }
+
     private fun hasVisualContent(feature: TileFeature): Boolean {
         var variance = 0f
         var count = 0
@@ -228,6 +264,8 @@ class TileRecognizer {
         const val MIN_CLUSTER_MARGIN = 0.004f
         const val MIN_ART_VARIANCE = 0.025f
         private const val MAX_PROTOTYPE_WEIGHT = 12
+        private const val DIAMOND_NAME = "diamond"
+        private const val DIAMOND_PURPLE_RATIO = 0.075f
         private const val PROTOTYPE_UPDATE_CONFIDENCE = 0.91f
         private const val MIN_TRAY_MATCH_MARGIN = 0.004f
         private const val MIN_TILE_FACE_RATIO = 0.07f
