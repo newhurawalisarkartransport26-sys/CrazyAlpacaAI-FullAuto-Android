@@ -89,6 +89,14 @@ class AlpacaAccessibilityService : AccessibilityService() {
                 }
             }
         }
+        val speed = Button(this).apply {
+            text = MainActivity.getSharedScanner().getSpeedLabel()
+            textSize = 10f
+            setOnClickListener {
+                text = MainActivity.getSharedScanner().cycleSpeed()
+                overlayStatus?.text = "SPEED CHANGED"
+            }
+        }
         val stop = Button(this).apply {
             text = "STOP"
             textSize = 11f
@@ -99,6 +107,7 @@ class AlpacaAccessibilityService : AccessibilityService() {
         }
         panel.addView(overlayStatus)
         panel.addView(start)
+        panel.addView(speed)
         panel.addView(stop)
 
         val params = WindowManager.LayoutParams(
