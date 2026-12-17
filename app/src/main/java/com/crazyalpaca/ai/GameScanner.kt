@@ -70,13 +70,9 @@ class GameScanner(private val controller: GameController, private val config: Ga
         trayMemory.clear()
         trayMemory.addAll(observedTray)
 
-        if (trayMemory.size >= config.trayCapacity) {
-            if (!tryUseRecoveryPower(frame, trayMemory.size)) {
-                listener?.onAutoMove("TRAY FULL • no recovery power available • waiting")
-            }
-            return
-        }
-
+        // Ask the solver before using recovery powers: a full tray can
+        // still be saved by tapping an exposed tile that completes a triple.
+        // If no immediate triple exists, the solver safely returns null.
         val orderTarget = controller.readOrderTarget(frame)
         val move = controller.getBestMove(tiles, trayMemory, orderTarget)
         if (move == null) {
