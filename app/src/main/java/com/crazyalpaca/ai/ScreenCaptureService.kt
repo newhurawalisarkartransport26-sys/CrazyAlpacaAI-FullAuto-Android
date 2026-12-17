@@ -34,14 +34,20 @@ class ScreenCaptureService : Service() {
         private const val CHANNEL_ID = "alpaca_capture"
         private const val NOTIFICATION_ID = 1001
 
+        data class FrameSnapshot(val bitmap: Bitmap, val sequence: Long)
+
         @Volatile
         private var latestFrame: Bitmap? = null
+        private var latestFrameSequence: Long = 0L
 
-        fun getLatestFrame(): Bitmap? {
+        fun getLatestFrameSnapshot(): FrameSnapshot? {
             return synchronized(ScreenCaptureService::class.java) {
-                latestFrame?.copy(Bitmap.Config.ARGB_8888, false)
+                val copy = latestFrame?.copy(Bitmap.Config.ARGB_8888, false) ?: return@synchronized null
+                FrameSnapshot(copy, latestFrameSequence)
             }
         }
+
+        fun getLatestFrame(): Bitmap? = getLatestFrameSnapshot()?.bitmap
     }
 
     private var mediaProjection: MediaProjection? = null
@@ -212,6 +218,9 @@ class ScreenCaptureService : Service() {
                     synchronized(ScreenCaptureService::class.java) {
                         latestFrame?.recycle()
                         latestFrame = frame
+                        // Monotonic frame IDs let automation reject stale images
+                        // captured before the most recent accessibility gesture.
+                        latestFrameSequence++
                     }
 
                 } catch (e: Exception) {
