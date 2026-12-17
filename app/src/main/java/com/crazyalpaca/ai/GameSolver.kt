@@ -1,12 +1,13 @@
 package com.crazyalpaca.ai
 
+import kotlin.math.abs
+
 /**
- * Risk-aware planner for WePlay Alpaca Challenge.
+ * Crazy Alpaca V2 planner.
  *
- * The board detector supplies currently exposed tiles only. Hidden tiles are
- * deliberately not guessed: after every tap the scanner must capture the new
- * board and plan again. A short beam search plans the best sequence possible
- * from the currently visible set while respecting the seven-slot rack.
+ * Plans only from tiles that the current frame proves are exposed. It never
+ * predicts hidden tiles: the caller rescans after every confirmed tap.
+ * Unknown tray entries are occupancy blockers and can never form a match.
  */
 class GameSolver {
     data class Tile(
@@ -16,140 +17,121 @@ class GameSolver {
     )
     data class Move(val tile: Tile, val expectedMatches: Int, val score: Float)
 
-    private val selectedTiles = mutableListOf<Tile>()
-
-    private data class SearchState(
+    private data class State(
         val board: Map<String, Int>,
         val rack: Map<String, Int>,
-        val score: Float,
-        val firstType: String?,
+        val first: String?,
+        val triples: Int,
+        val risk: Int,
         val depth: Int
     )
+
+    private val selectedTiles = mutableListOf<Tile>()
 
     fun findBestMove(
         board: List<Tile>,
         tray: List<String> = emptyList(),
         orderTarget: String? = null
     ): Move? {
-        val available = board.filter {
+        val visible = board.filter {
             it.available && it.confidence >= MIN_CONFIDENCE &&
-                it.name.isNotBlank() && it.screenX.isFinite() && it.screenY.isFinite() &&
-                !it.name.startsWith(UNKNOWN_PREFIX)
+                it.name.isNotBlank() && !it.name.startsWith(UNKNOWN_PREFIX) &&
+                it.screenX.isFinite() && it.screenY.isFinite()
         }
-        if (available.isEmpty()) return null
+        if (visible.isEmpty() || tray.size > TRAY_CAPACITY) return null
 
-        val boardCounts = available.groupingBy { it.name }.eachCount()
-        val trayCounts = tray.groupingBy { it }.eachCount()
-        val rackSize = tray.size
+        val boardCounts = visible.groupingBy { it.name }.eachCount()
+        val rackCounts = tray.groupingBy { it }.eachCount()
 
-        // Finish any set of three already available across the visible
-        // board and live rack before starting an unrelated tile type. The
-        // scanner re-reads the board after every tap, so this repeats until
-        // the game clears the set or reveals a different board state.
-        val completableTypes = boardCounts.keys.filter { type ->
-            (trayCounts[type] ?: 0) + (boardCounts[type] ?: 0) >= 3
+        // Always finish a triple already present between the live rack and
+        // exposed board before introducing a new symbol.
+        val ready = boardCounts.keys.filter {
+            (boardCounts[it] ?: 0) + (rackCounts[it] ?: 0) >= 3
         }
-        if (completableTypes.isNotEmpty()) {
-            val type = completableTypes.maxByOrNull { key ->
-                val total = (trayCounts[key] ?: 0) + (boardCounts[key] ?: 0)
-                val confidence = available.filter { it.name == key }
-                    .maxOfOrNull { it.confidence } ?: 0f
-                total * 1000 +
-                    (trayCounts[key] ?: 0) * 100 +
-                    objectiveBonus(key, orderTarget) +
-                    (confidence * 10).toInt()
-            } ?: return null
-            return makeMove(type, available, boardCounts, trayCounts, 10000f)
+        if (ready.isNotEmpty()) {
+            val type = ready.maxWithOrNull(
+                compareBy<String> { rackCounts[it] ?: 0 }
+                    .thenBy { boardCounts[it] ?: 0 }
+                    .thenBy { if (it == orderTarget) 1 else 0 }
+                    .thenBy { if (it == DIAMOND_TYPE) 1 else 0 }
+            ) ?: return null
+            return makeMove(type, visible, boardCounts, rackCounts, 10000f)
         }
 
-        // If the rack is full, never add a tile. The only legal rescue is a
-        // one-tap triple, handled above.
-        if (rackSize >= TRAY_CAPACITY) return null
+        // Seven occupied slots means the next non-match is a loss. Six slots
+        // also admits no safe move unless a triple was found above.
+        if (tray.size >= TRAY_CAPACITY - 1) return null
 
-        // Search up to one rack's worth of moves. This can see plans such as
-        // "take these three visible carrots" or "finish the pair already in
-        // the rack", rather than greedily choosing the first detected tile.
-        val firstType = searchFirstMove(boardCounts, trayCounts, orderTarget)
-        if (firstType != null) {
-            val plannedScore = if ((trayCounts[firstType] ?: 0) == 2) 1000f else 100f
-            return makeMove(firstType, available, boardCounts, trayCounts, plannedScore)
-        }
-
-        return null
+        val firstType = search(boardCounts, rackCounts, orderTarget) ?: return null
+        val typeCount = (rackCounts[firstType] ?: 0) + (boardCounts[firstType] ?: 0)
+        val score = 100f + typeCount * 10f +
+            (if ((rackCounts[firstType] ?: 0) == 1) 35f else 0f) +
+            (if (firstType == orderTarget) 8f else 0f) +
+            (if (firstType == DIAMOND_TYPE) 5f else 0f)
+        return makeMove(firstType, visible, boardCounts, rackCounts, score)
     }
 
-    private fun searchFirstMove(
-        initialBoard: Map<String, Int>,
-        initialRack: Map<String, Int>,
-        orderTarget: String?
+    private fun search(
+        board: Map<String, Int>,
+        rack: Map<String, Int>,
+        target: String?
     ): String? {
-        var beam = listOf(
-            SearchState(initialBoard, initialRack, 0f, null, 0)
-        )
-        var best: SearchState? = null
+        var beam = listOf(State(board, rack, null, 0, 0, 0))
+        var best: State? = null
 
-        for (depth in 0 until SEARCH_DEPTH) {
-            val expanded = ArrayList<SearchState>()
+        repeat(SEARCH_DEPTH) {
+            val expanded = ArrayList<State>()
             for (state in beam) {
-                val occupied = state.rack.values.sum()
-                if (occupied >= TRAY_CAPACITY) continue
-
-                for ((type, remaining) in state.board) {
-                    if (remaining <= 0) continue
+                if (state.rack.values.sum() >= TRAY_CAPACITY) continue
+                for ((type, count) in state.board.toSortedMap()) {
+                    if (count <= 0) continue
                     val nextBoard = state.board.toMutableMap()
-                    nextBoard[type] = remaining - 1
-                    if (nextBoard[type] == 0) nextBoard.remove(type)
+                    if (count == 1) nextBoard.remove(type) else nextBoard[type] = count - 1
 
                     val nextRack = state.rack.toMutableMap()
                     val newCount = (nextRack[type] ?: 0) + 1
-                    var reward = 2f + objectiveBonus(type, orderTarget) * 0.12f
-
-                    if (newCount >= 3) {
+                    var triples = state.triples
+                    var risk = state.risk
+                    if (newCount == 3) {
                         nextRack.remove(type)
-                        reward += TRIPLE_REWARD
+                        triples++
                     } else {
                         nextRack[type] = newCount
-                        // Filling the seventh slot without a triple is an
-                        // immediate loss, so never include that branch.
-                        if (nextRack.values.sum() >= TRAY_CAPACITY) continue
-                        reward += if (newCount == 2) PAIR_REWARD else SINGLE_REWARD
+                        val occupied = nextRack.values.sum()
+                        // Never plan a move that fills the final slot.
+                        if (occupied >= TRAY_CAPACITY) continue
+                        if (newCount == 1) risk += 2
                     }
-
-                    val next = SearchState(
-                        nextBoard,
-                        nextRack,
-                        state.score + reward + rackHeuristic(nextRack),
-                        state.firstType ?: type,
-                        state.depth + 1
+                    expanded.add(
+                        State(
+                            nextBoard, nextRack, state.first ?: type,
+                            triples, risk, state.depth + 1
+                        )
                     )
-                    expanded.add(next)
                 }
             }
-            if (expanded.isEmpty()) break
-
-            val ranked = expanded
-                .distinctBy { stateKey(it) }
-                .sortedByDescending { it.score + it.depth * 0.25f }
-            beam = ranked.take(BEAM_WIDTH)
-            best = beam.maxByOrNull { it.score + it.depth * 0.25f }
-        }
-        return best?.firstType
-    }
-
-    private fun stateKey(state: SearchState): String =
-        state.board.toSortedMap().toString() + "|" + state.rack.toSortedMap().toString() +
-            "|" + state.firstType
-
-    private fun rackHeuristic(rack: Map<String, Int>): Float {
-        var value = -rack.values.sum() * RACK_SLOT_PENALTY
-        for (count in rack.values) {
-            value += when (count) {
-                2 -> PAIR_HEURISTIC
-                1 -> SINGLE_HEURISTIC
-                else -> 0f
+            if (expanded.isEmpty()) return@repeat
+            beam = expanded
+                .distinctBy { it.board.toSortedMap().toString() + "|" + it.rack.toSortedMap() }
+                .sortedByDescending { evaluate(it, target) }
+                .take(BEAM_WIDTH)
+            val candidate = beam.maxByOrNull { evaluate(it, target) }
+            if (candidate != null && (best == null ||
+                    evaluate(candidate, target) > evaluate(best!!, target))) {
+                best = candidate
             }
         }
-        return value
+        return best?.first
+    }
+
+    private fun evaluate(state: State, target: String?): Float {
+        val occupied = state.rack.values.sum()
+        val pairs = state.rack.values.count { it == 2 }
+        val singles = state.rack.values.count { it == 1 }
+        val targetCount = if (target == null) 0 else state.rack[target] ?: 0
+        return state.triples * 1000f +
+            pairs * 42f - singles * 18f - occupied * 5f -
+            state.risk * 3f + targetCount * 4f + state.depth * 0.2f
     }
 
     private fun makeMove(
@@ -159,28 +141,16 @@ class GameSolver {
         trayCounts: Map<String, Int>,
         score: Float
     ): Move? {
-        val chosen = available.filter { it.name == type }.maxByOrNull { tile ->
-            tile.confidence * 100f - distanceFromCentre(tile, available) * 0.01f
-        } ?: return null
-        return Move(
-            chosen,
-            (trayCounts[type] ?: 0) + (boardCounts[type] ?: 0),
-            score
-        )
-    }
-
-    private fun objectiveBonus(type: String, target: String?): Int = when {
-        target != null && type == target -> 100
-        // Purple diamonds charge the shared Alpaca ability, so prefer them
-        // when the move is otherwise similarly safe.
-        type == DIAMOND_TYPE -> 65
-        else -> 0
+        val chosen = available.asSequence().filter { it.name == type }
+            .maxByOrNull { it.confidence * 100f - distanceFromCentre(it, available) * 0.01f }
+            ?: return null
+        return Move(chosen, (trayCounts[type] ?: 0) + (boardCounts[type] ?: 0), score)
     }
 
     private fun distanceFromCentre(tile: Tile, board: List<Tile>): Float {
         val cx = board.map { it.screenX }.average().toFloat()
         val cy = board.map { it.screenY }.average().toFloat()
-        return kotlin.math.abs(tile.screenX - cx) + kotlin.math.abs(tile.screenY - cy)
+        return abs(tile.screenX - cx) + abs(tile.screenY - cy)
     }
 
     fun recordSelection(tile: Tile) { selectedTiles.add(tile) }
@@ -193,12 +163,6 @@ class GameSolver {
         private const val UNKNOWN_PREFIX = "__unknown_tray_"
         private const val DIAMOND_TYPE = "diamond"
         private const val SEARCH_DEPTH = 7
-        private const val BEAM_WIDTH = 64
-        private const val TRIPLE_REWARD = 180f
-        private const val PAIR_REWARD = 30f
-        private const val SINGLE_REWARD = -12f
-        private const val RACK_SLOT_PENALTY = 4f
-        private const val PAIR_HEURISTIC = 24f
-        private const val SINGLE_HEURISTIC = -10f
+        private const val BEAM_WIDTH = 96
     }
 }
