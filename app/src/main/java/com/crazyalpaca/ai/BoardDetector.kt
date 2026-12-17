@@ -125,8 +125,50 @@ class BoardDetector {
     fun detectVisibleTiles(screenshot: Bitmap): List<BoardCell> =
         detectTilesInRegion(screenshot, 0.18f, 0.70f)
 
-    fun detectTrayTiles(screenshot: Bitmap): List<BoardCell> =
-        detectTilesInRegion(screenshot, 0.75f, 0.87f)
+    fun detectTrayTiles(screenshot: Bitmap): List<BoardCell> {
+        // Read each of the seven tray slots independently. A connected-component
+        // pass can merge touching cream faces into one oversized component.
+        val width = screenshot.width
+        val height = screenshot.height
+        val centers = (0 until 7).map { 0.157f + it * 0.1143f }
+        val cropW = (width * 0.084f).roundToInt().coerceAtLeast(32)
+        val cropH = (height * 0.040f).roundToInt().coerceAtLeast(32)
+        val centerY = (height * 0.808f).roundToInt()
+        val result = mutableListOf<BoardCell>()
+        centers.forEachIndexed { index, ratio ->
+            val cx = (width * ratio).roundToInt()
+            val left = (cx - cropW / 2).coerceIn(0, width - cropW)
+            val top = (centerY - cropH / 2).coerceIn(0, height - cropH)
+            val crop = Bitmap.createBitmap(screenshot, left, top, cropW, cropH)
+            var facePixels = 0
+            var total = 0
+            val stepX = (cropW / 18).coerceAtLeast(1)
+            val stepY = (cropH / 18).coerceAtLeast(1)
+            var y = 0
+            while (y < cropH) {
+                var x = 0
+                while (x < cropW) {
+                    val color = crop.getPixel(x, y)
+                    val r = Color.red(color)
+                    val g = Color.green(color)
+                    val b = Color.blue(color)
+                    if ((r > 185 && g > 172 && b > 118 &&
+                            r >= g * 0.78f && g >= b * 0.60f) ||
+                        (r > 205 && g > 198 && b > 178)
+                    ) facePixels++
+                    total++
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (total > 0 && facePixels.toFloat() / total >= 0.18f) {
+                result.add(BoardCell(index, 0, Rect(left, top, left + cropW, top + cropH), crop))
+            } else {
+                crop.recycle()
+            }
+        }
+        return result
+    }
 
     private fun detectTilesInRegion(
         screenshot: Bitmap,
