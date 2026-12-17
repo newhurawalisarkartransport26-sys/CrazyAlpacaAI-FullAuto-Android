@@ -19,7 +19,7 @@ data class GameConfig(
 
     val autoPlayEnabled: Boolean = false,
 
-    val scanIntervalMs: Long = 1000L,
+    val scanIntervalMs: Long = 350L,
 
     val trayCapacity: Int = 7
 
