@@ -55,7 +55,7 @@ class GameController {
 
     fun readTray(screenshot: Bitmap): List<String>? {
         val cells = boardDetector.detectTrayTiles(screenshot)
-        if (cells.isEmpty()) return null
+        if (cells.isEmpty()) return emptyList()
         return try {
             val names = cells.map { tileRecognizer.recognizeKnown(it.image) }
             if (names.any { it == null }) null else names.filterNotNull().map { it.name }
