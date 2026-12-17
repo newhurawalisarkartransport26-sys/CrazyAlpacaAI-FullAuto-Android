@@ -30,14 +30,14 @@ class GameScanner(private val controller: GameController, private val config: Ga
         override fun run() {
             if (!scanning) return
             try {
-                val frame = controller.captureCurrentScreen()
-                if (frame != null) {
+                val snapshot = controller.captureCurrentFrame()
+                if (snapshot != null) {
+                    val frame = snapshot.bitmap
                     try {
                         listener?.onScreenCaptured(frame)
-                        if (autoPlay) processAutoMove(frame)
+                        if (autoPlay) processAutoMove(frame, snapshot.sequence)
                     } finally {
-                        // captureCurrentScreen() returns a fresh bitmap copy;
-                        // release it after this scan to avoid long-session OOM.
+                        // Every snapshot owns a bitmap copy; release it after scanning.
                         if (!frame.isRecycled) frame.recycle()
                     }
                 } else {
@@ -50,7 +50,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         }
     }
 
-    private fun processAutoMove(frame: Bitmap) {
+    private fun processAutoMove(frame: Bitmap, frameSequence: Long) {
         if (moveInFlight) return
         if (AlpacaAccessibilityService.instance == null) {
             listener?.onAutoMove("AUTO PAUSED • enable Accessibility")
@@ -120,39 +120,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
                 // dispatchGesture only confirms Android sent a gesture. Confirm
                 // that the board/tray actually changed before updating tray state.
                 handler.postDelayed({
-                    if (!scanning || !autoPlay) {
-                        moveInFlight = false
-                        return@postDelayed
-                    }
-                    val afterFrame = controller.captureCurrentScreen()
-                    if (afterFrame == null) {
-                        listener?.onAutoMove("TAP SENT • waiting for screen update")
-                        moveInFlight = false
-                        return@postDelayed
-                    }
-                    try {
-                        val changed = verificationDifference(
-                            beforePatch,
-                            captureVerificationPatch(
-                                afterFrame, move.tile.screenX, move.tile.screenY
-                            )
-                        )
-                        if (changed >= MIN_CONFIRMED_CHANGE) {
-                            trayMemory.add(move.tile.name)
-                            if (trayMemory.count { it == move.tile.name } >= 3) {
-                                repeat(3) { trayMemory.remove(move.tile.name) }
-                            }
-                            listener?.onAutoMove(
-                                "TILE CONFIRMED • ${move.tile.name} • tray ${trayMemory.size}/${config.trayCapacity}"
-                            )
-                        } else {
-                            listener?.onAutoMove("TAP NOT CONFIRMED • checking tile position")
-                            lastMoveAtMs = SystemClock.elapsedRealtime() - SAME_CELL_COOLDOWN_MS
-                        }
-                    } finally {
-                        if (!afterFrame.isRecycled) afterFrame.recycle()
-                        moveInFlight = false
-                    }
+                    verifyMoveOnFreshFrame(move, beforePatch, frameSequence, 0)
                 }, tapConfirmDelayMs())
             } else {
                 moveInFlight = false
@@ -163,6 +131,58 @@ class GameScanner(private val controller: GameController, private val config: Ga
     }
 
 
+    /**
+     * Only accept a verification image produced after the tap was dispatched.
+     * MediaProjection can briefly return the previous frame during animation;
+     * treating that stale image as a failed tap caused unnecessary retries.
+     */
+    private fun verifyMoveOnFreshFrame(
+        move: GameSolver.Move,
+        beforePatch: IntArray,
+        beforeSequence: Long,
+        attempt: Int
+    ) {
+        if (!scanning || !autoPlay) {
+            moveInFlight = false
+            return
+        }
+        val snapshot = controller.captureCurrentFrame()
+        if (snapshot == null || snapshot.sequence <= beforeSequence) {
+            snapshot?.bitmap?.recycle()
+            if (attempt < MAX_FRESH_FRAME_RETRIES) {
+                handler.postDelayed({
+                    verifyMoveOnFreshFrame(move, beforePatch, beforeSequence, attempt + 1)
+                }, FRESH_FRAME_RETRY_DELAY_MS)
+            } else {
+                listener?.onAutoMove("WAITING FOR NEW FRAME • no repeat tap")
+                moveInFlight = false
+                lastMoveAtMs = SystemClock.elapsedRealtime() - SAME_CELL_COOLDOWN_MS
+            }
+            return
+        }
+        val afterFrame = snapshot.bitmap
+        try {
+            val changed = verificationDifference(
+                beforePatch,
+                captureVerificationPatch(afterFrame, move.tile.screenX, move.tile.screenY)
+            )
+            if (changed >= MIN_CONFIRMED_CHANGE) {
+                trayMemory.add(move.tile.name)
+                if (trayMemory.count { it == move.tile.name } >= 3) {
+                    repeat(3) { trayMemory.remove(move.tile.name) }
+                }
+                listener?.onAutoMove(
+                    "TILE CONFIRMED • ${move.tile.name} • tray ${trayMemory.size}/${config.trayCapacity}"
+                )
+            } else {
+                listener?.onAutoMove("TAP NOT CONFIRMED • rescanning before retry")
+                lastMoveAtMs = SystemClock.elapsedRealtime() - SAME_CELL_COOLDOWN_MS
+            }
+        } finally {
+            if (!afterFrame.isRecycled) afterFrame.recycle()
+            moveInFlight = false
+        }
+    }
     private fun tryUseRecoveryPower(frame: Bitmap, traySize: Int): Boolean {
         val now = SystemClock.elapsedRealtime()
         if (now - lastPowerAtMs < POWER_COOLDOWN_MS) return false
@@ -319,5 +339,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         private const val MIN_CONFIRMED_CHANGE = 0.006f
         private const val POWER_COOLDOWN_MS = 3500L
         private const val POWER_SETTLE_DELAY_MS = 900L
+        private const val MAX_FRESH_FRAME_RETRIES = 4
+        private const val FRESH_FRAME_RETRY_DELAY_MS = 55L
     }
 }
