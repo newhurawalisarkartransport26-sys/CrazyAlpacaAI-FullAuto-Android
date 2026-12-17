@@ -7,6 +7,8 @@ class GameController {
     private val tileRecognizer = TileRecognizer()
     private val gameSolver = GameSolver()
     private val nbDragonSearch = NbDragonBacktrackingEngine()
+    private val searchStrategies = NbDragonBacktrackingEngine.Strategy.values().toList()
+    @Volatile private var searchStrategy = NbDragonBacktrackingEngine.Strategy.PAIR_FIRST
     private val autoPlayer = AutoPlayer()
     private val powerUpManager = PowerUpManager()
 
@@ -97,9 +99,13 @@ class GameController {
         tiles: List<GameSolver.Tile>,
         tray: List<String>,
         orderTarget: String? = null
-    ): GameSolver.Move? = nbDragonSearch.plan(
-        tiles, tray, NbDragonBacktrackingEngine.Strategy.PAIR_FIRST
-    ).firstMove
+    ): GameSolver.Move? = nbDragonSearch.plan(tiles, tray, searchStrategy).firstMove
+
+    fun cycleSearchStrategy(): String {
+        val next = (searchStrategies.indexOf(searchStrategy) + 1) % searchStrategies.size
+        searchStrategy = searchStrategies[next]
+        return searchStrategy.name.replace('_', ' ')
+    }
     fun executeMove(move: GameSolver.Move, callback: ((Boolean) -> Unit)? = null) =
         autoPlayer.executeMove(move, callback)
     fun getAutoPlayer(): AutoPlayer = autoPlayer
