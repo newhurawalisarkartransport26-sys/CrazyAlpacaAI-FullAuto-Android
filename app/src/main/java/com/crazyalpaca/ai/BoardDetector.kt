@@ -159,6 +159,7 @@ class BoardDetector {
             val top = (centerY - cropH / 2).coerceIn(0, height - cropH)
             val crop = Bitmap.createBitmap(screenshot, left, top, cropW, cropH)
             var facePixels = 0
+            var purplePixels = 0
             var total = 0
             val stepX = (cropW / 18).coerceAtLeast(1)
             val stepY = (cropH / 18).coerceAtLeast(1)
@@ -174,12 +175,18 @@ class BoardDetector {
                             r >= g * 0.78f && g >= b * 0.60f) ||
                         (r > 205 && g > 198 && b > 178)
                     ) facePixels++
+                    val hsv = FloatArray(3)
+                    Color.colorToHSV(color, hsv)
+                    if (hsv[0] in 245f..315f && hsv[1] > 0.30f && hsv[2] > 0.30f) purplePixels++
                     total++
                     x += stepX
                 }
                 y += stepY
             }
-            if (total > 0 && facePixels.toFloat() / total >= 0.18f) {
+            // Purple diamond cards have a tinted face and can fail the warm-cream
+            // test. Count their purple artwork as a valid occupied tray slot too.
+            if (total > 0 && (facePixels.toFloat() / total >= 0.12f ||
+                    purplePixels.toFloat() / total >= 0.035f)) {
                 result.add(BoardCell(index, 0, Rect(left, top, left + cropW, top + cropH), crop))
             } else {
                 crop.recycle()
