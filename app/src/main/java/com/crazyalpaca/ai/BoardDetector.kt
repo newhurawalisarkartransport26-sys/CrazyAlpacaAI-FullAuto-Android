@@ -123,7 +123,7 @@ class BoardDetector {
      * grid. The WePlay board is layered and staggered, so grid-cell tapping is wrong.
      */
     fun detectVisibleTiles(screenshot: Bitmap): List<BoardCell> =
-        detectTilesInRegion(screenshot, 0.18f, 0.70f)
+        detectTilesInRegion(screenshot, 0.18f, 0.74f)
 
     fun detectTrayTiles(screenshot: Bitmap): List<BoardCell> {
         // Read each of the seven tray slots independently. A connected-component
@@ -200,7 +200,7 @@ class BoardDetector {
         val mask = ByteArray(sampleWidth * sampleHeight)
         for (sy in 0 until sampleHeight) {
             for (sx in 0 until sampleWidth) {
-                var isFace = false
+                var faceVotes = 0
                 for (dy in 0..1) {
                     for (dx in 0..1) {
                         val px = sx * 2 + dx
@@ -211,15 +211,16 @@ class BoardDetector {
                         val green = Color.green(color)
                         val blue = Color.blue(color)
                         // Tile faces vary from warm cream to pale grey/yellow.
-                        // Accept the wider face palette but reject green grass.
+                        // Require a majority of the 2x2 sample to be face-coloured
+                        // so one bright border pixel cannot join neighbouring cards.
                         if ((red > FACE_RED_MIN && green > FACE_GREEN_MIN &&
                                 blue > FACE_BLUE_MIN && red >= green * 0.78f &&
                                 green >= blue * 0.60f) ||
                             (red > 205 && green > 198 && blue > 178)
-                        ) isFace = true
+                        ) faceVotes++
                     }
                 }
-                if (isFace) mask[sy * sampleWidth + sx] = 1
+                if (faceVotes >= 2) mask[sy * sampleWidth + sx] = 1
             }
         }
 
