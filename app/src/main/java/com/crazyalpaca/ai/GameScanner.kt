@@ -271,10 +271,11 @@ class GameScanner(private val controller: GameController, private val config: Ga
     fun isScanning(): Boolean = scanning
 
     fun cycleSpeed(): String {
-        speedLevel = (speedLevel + 1) % 3
+        speedLevel = (speedLevel + 1) % 4
         currentScanIntervalMs = when (speedLevel) {
             1 -> 180L
             2 -> 110L
+            3 -> 70L
             else -> config.scanIntervalMs
         }
         val label = getSpeedLabel()
@@ -289,18 +290,21 @@ class GameScanner(private val controller: GameController, private val config: Ga
     fun getSpeedLabel(): String = when (speedLevel) {
         1 -> "FAST 2X"
         2 -> "TURBO 3X"
+        3 -> "ULTRA 10X"
         else -> "NORMAL 1X"
     }
 
     private fun tapConfirmDelayMs(): Long = when (speedLevel) {
         1 -> 170L
-        2 -> 210L
+        2 -> 130L
+        3 -> 90L
         else -> TAP_CONFIRM_DELAY_MS
     }
 
     private fun sameCellCooldownMs(): Long = when (speedLevel) {
         1 -> 260L
         2 -> 180L
+        3 -> 100L
         else -> SAME_CELL_COOLDOWN_MS
     }
 
