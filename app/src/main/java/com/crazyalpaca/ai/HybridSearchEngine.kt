@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 class HybridSearchEngine(
     private val maxNodesPerRoot: Int = 5_000,
     private val maxDepth: Int = 9,
-    private val confidenceFloor: Float = 0.70f
+    private val confidenceFloor: Float = 0.62f
 ) {
     private data class State(
         val remaining: IntArray,
