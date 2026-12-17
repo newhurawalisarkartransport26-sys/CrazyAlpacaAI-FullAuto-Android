@@ -49,10 +49,27 @@ class GameSolver {
                 (boardCounts[it] ?: 0) > 0
         }
 
-        // If no triple can be completed, build a pair deliberately, avoiding
-        // unrelated singletons until the rack has enough room.
+        // Emergency rack policy: once five slots are occupied, only tap
+        // a tile that completes a triple immediately. Never add a new pair
+        // or singleton and risk filling the last two slots.
+        if (tray.size >= SAFE_TRAY_LIMIT) {
+            val emergencyType = rackPair ?: rackSingle ?: visibleTriple ?: objectiveTriple
+                ?: return null
+            val emergencyTile = available
+                .filter { it.name == emergencyType }
+                .maxByOrNull { it.confidence * 100f - distanceFromCentre(it, available) * 0.015f }
+                ?: return null
+            return Move(
+                emergencyTile,
+                (trayCounts[emergencyType] ?: 0) + (boardCounts[emergencyType] ?: 0),
+                1000f
+            )
+        }
+
+        // With enough free space, build deliberate pairs instead of scattering
+        // unrelated singles across the tray.
         val objectivePair = orderTarget?.takeIf {
-            tray.size <= 4 && (boardCounts[it] ?: 0) > 0 &&
+            (boardCounts[it] ?: 0) > 0 &&
                 (boardCounts[it] ?: 0) + (trayCounts[it] ?: 0) >= 2
         }
         val boardPair = boardCounts.entries
@@ -100,5 +117,6 @@ class GameSolver {
     companion object {
         const val MIN_CONFIDENCE = 0.82f
         private const val TRAY_CAPACITY = 7
+        private const val SAFE_TRAY_LIMIT = 5
     }
 }
