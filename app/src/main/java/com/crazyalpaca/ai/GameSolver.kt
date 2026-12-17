@@ -42,15 +42,22 @@ class GameSolver {
         val trayCounts = tray.groupingBy { it }.eachCount()
         val rackSize = tray.size
 
-        // Absolute priority: if one tap completes a set using the live rack,
-        // do it before considering every other strategy.
-        val completingTypes = boardCounts.keys.filter { type ->
-            (trayCounts[type] ?: 0) >= 2 && (boardCounts[type] ?: 0) >= 1
+        // Finish any set of three already available across the visible
+        // board and live rack before starting an unrelated tile type. The
+        // scanner re-reads the board after every tap, so this repeats until
+        // the game clears the set or reveals a different board state.
+        val completableTypes = boardCounts.keys.filter { type ->
+            (trayCounts[type] ?: 0) + (boardCounts[type] ?: 0) >= 3
         }
-        if (completingTypes.isNotEmpty()) {
-            val type = completingTypes.maxByOrNull { key ->
-                (trayCounts[key] ?: 0) * 100 +
-                    (boardCounts[key] ?: 0) * 10 + objectiveBonus(key, orderTarget)
+        if (completableTypes.isNotEmpty()) {
+            val type = completableTypes.maxByOrNull { key ->
+                val total = (trayCounts[key] ?: 0) + (boardCounts[key] ?: 0)
+                val confidence = available.filter { it.name == key }
+                    .maxOfOrNull { it.confidence } ?: 0f
+                total * 1000 +
+                    (trayCounts[key] ?: 0) * 100 +
+                    objectiveBonus(key, orderTarget) +
+                    (confidence * 10).toInt()
             } ?: return null
             return makeMove(type, available, boardCounts, trayCounts, 10000f)
         }
