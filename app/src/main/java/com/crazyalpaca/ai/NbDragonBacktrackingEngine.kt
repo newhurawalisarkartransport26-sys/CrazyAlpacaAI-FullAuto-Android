@@ -64,6 +64,8 @@ class NbDragonBacktrackingEngine(
             typeIndex[norm(it)]?.let { index -> rack[index]++ }
         }
         val unknownOccupied = tray.count { it.startsWith(UNKNOWN_PREFIX) }
+        val initialRemaining = remaining.copyOf()
+        val initialRack = rack.copyOf()
         if (rack.sum() + unknownOccupied > TRAY_CAPACITY) {
             return Plan(null, false, 0, 0, strategy)
         }
@@ -114,7 +116,7 @@ class NbDragonBacktrackingEngine(
                     if (dfs(depth + 1)) return true
                     path.removeAt(path.lastIndex)
                 }
-                if (cleared) rack[type] = 3 else rack[type]--
+                if (cleared) rack[type] = 2 else rack[type]--
                 remaining[type]++
                 if (explored > nodeLimit) break
             }
@@ -127,9 +129,7 @@ class NbDragonBacktrackingEngine(
 
         // A nearly full tray only permits an immediate verified triple.
         val firstName = names[firstType]
-        val immediateTriple = (remaining[firstType] + rack[firstType]) >= 3 &&
-            (tray.any { !it.startsWith(UNKNOWN_PREFIX) && norm(it) == firstName } ||
-                remaining[firstType] >= 3)
+        val immediateTriple = initialRemaining[firstType] + initialRack[firstType] >= 3
         if (tray.size >= TRAY_CAPACITY - 1 && !immediateTriple) {
             return Plan(null, solved, explored, solution?.size ?: bestDepth, strategy)
         }
