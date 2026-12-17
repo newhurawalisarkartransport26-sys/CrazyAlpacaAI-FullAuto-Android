@@ -68,6 +68,7 @@ class HybridSearchEngine(
             val activeRack = activeIndex?.let { rack[it] } ?: 0
             val activeBoard = activeIndex?.let { remaining[it] } ?: 0
             if (activeIndex == null || activeBoard + activeRack < 3 ||
+                (activeBoard == 0 && activeRack >= 3) ||
                 (previousActiveRackCount > 0 && activeRack == 0)) {
                 activeVisibleTriple = null
                 previousActiveRackCount = 0
