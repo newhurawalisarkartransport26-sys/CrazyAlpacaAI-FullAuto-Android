@@ -40,36 +40,58 @@ class GameSolver {
         }
         if (visible.isEmpty() || tray.size > TRAY_CAPACITY) return null
 
-        val boardCounts = visible.groupingBy { it.name }.eachCount()
-        val rackCounts = tray.groupingBy { it }.eachCount()
+        val boardCounts = visible.groupingBy { normalizeType(it.name) }.eachCount()
+        val rackCounts = tray.groupingBy { normalizeType(it) }.eachCount()
 
-        // Always finish a triple already present between the live rack and
-        // exposed board before introducing a new symbol.
+        // Triple Match Solver principle: finish a currently completable set
+        // before considering any other tile. Unknown tray slots still consume
+        // capacity but are deliberately excluded from identity matching.
         val ready = boardCounts.keys.filter {
-            (boardCounts[it] ?: 0) + (rackCounts[it] ?: 0) >= 3
+            it != UNKNOWN_TYPE && (boardCounts[it] ?: 0) + (rackCounts[it] ?: 0) >= 3
         }
         if (ready.isNotEmpty()) {
             val type = ready.maxWithOrNull(
                 compareBy<String> { rackCounts[it] ?: 0 }
                     .thenBy { boardCounts[it] ?: 0 }
-                    .thenBy { if (it == orderTarget) 1 else 0 }
+                    .thenBy { if (it == normalizeType(orderTarget ?: "")) 1 else 0 }
                     .thenBy { if (it == DIAMOND_TYPE) 1 else 0 }
             ) ?: return null
             return makeMove(type, visible, boardCounts, rackCounts, 10000f)
         }
 
-        // Seven occupied slots means the next non-match is a loss. Six slots
-        // also admits no safe move unless a triple was found above.
+        // Seven-slot safety: never add a tile when it would consume the last
+        // free slot. At six occupied slots, wait for a real match or recovery.
         if (tray.size >= TRAY_CAPACITY - 1) return null
+
+        // Pair-first heuristic from the triple-match DFS solver. Prefer a type
+        // already represented twice across the live tray and exposed board.
+        // This avoids creating a fresh singleton when an existing pair can be
+        // advanced. If several pairs exist, favour the one already in the tray,
+        // then the largest exposed group, then order target and diamond.
+        val pairCandidates = boardCounts.keys.filter {
+            it != UNKNOWN_TYPE && (boardCounts[it] ?: 0) + (rackCounts[it] ?: 0) == 2
+        }
+        if (pairCandidates.isNotEmpty()) {
+            val pairType = pairCandidates.maxWithOrNull(
+                compareBy<String> { rackCounts[it] ?: 0 }
+                    .thenBy { boardCounts[it] ?: 0 }
+                    .thenBy { if (it == normalizeType(orderTarget ?: "")) 1 else 0 }
+                    .thenBy { if (it == DIAMOND_TYPE) 1 else 0 }
+            ) ?: return null
+            return makeMove(pairType, visible, boardCounts, rackCounts, 5000f)
+        }
 
         val firstType = search(boardCounts, rackCounts, orderTarget) ?: return null
         val typeCount = (rackCounts[firstType] ?: 0) + (boardCounts[firstType] ?: 0)
         val score = 100f + typeCount * 10f +
             (if ((rackCounts[firstType] ?: 0) == 1) 35f else 0f) +
-            (if (firstType == orderTarget) 8f else 0f) +
+            (if (firstType == normalizeType(orderTarget ?: "")) 8f else 0f) +
             (if (firstType == DIAMOND_TYPE) 5f else 0f)
         return makeMove(firstType, visible, boardCounts, rackCounts, score)
     }
+
+    private fun normalizeType(value: String): String =
+        value.trim().lowercase().ifBlank { UNKNOWN_TYPE }
 
     private fun search(
         board: Map<String, Int>,
@@ -141,7 +163,7 @@ class GameSolver {
         trayCounts: Map<String, Int>,
         score: Float
     ): Move? {
-        val chosen = available.asSequence().filter { it.name == type }
+        val chosen = available.asSequence().filter { normalizeType(it.name) == type }
             .maxByOrNull { it.confidence * 100f - distanceFromCentre(it, available) * 0.01f }
             ?: return null
         return Move(chosen, (trayCounts[type] ?: 0) + (boardCounts[type] ?: 0), score)
@@ -161,6 +183,7 @@ class GameSolver {
         const val MIN_CONFIDENCE = 0.70f
         private const val TRAY_CAPACITY = 7
         private const val UNKNOWN_PREFIX = "__unknown_tray_"
+        private const val UNKNOWN_TYPE = "__unknown__"
         private const val DIAMOND_TYPE = "diamond"
         private const val SEARCH_DEPTH = 7
         private const val BEAM_WIDTH = 96
