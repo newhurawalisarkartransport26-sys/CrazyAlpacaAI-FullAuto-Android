@@ -64,12 +64,12 @@ class GameSolver {
         // clear a visible triple, then build a pair before opening a singleton.
         val trayPair = trayCounts.entries.filter {
             it.value == 2 && (boardCounts[it.key] ?: 0) > 0
-        }.maxByOrNull { boardCounts[it.key] ?: 0 }?.key
+        }.maxByOrNull { (boardCounts[it.key] ?: 0) + if (it.key == "diamond") 1000 else 0 }?.key
         val traySingle = trayCounts.entries.filter {
             it.value == 1 && (boardCounts[it.key] ?: 0) >= 2
-        }.maxByOrNull { boardCounts[it.key] ?: 0 }?.key
+        }.maxByOrNull { (boardCounts[it.key] ?: 0) + if (it.key == "diamond") 1000 else 0 }?.key
         val boardTriple = boardCounts.entries.filter { it.value >= 3 }
-            .maxByOrNull { it.value }?.key
+            .maxByOrNull { it.value + if (it.key == "diamond") 1000 else 0 }?.key
         val boardPair = boardCounts.entries.filter { it.value == 2 }
             .maxByOrNull { it.value }?.key
 
