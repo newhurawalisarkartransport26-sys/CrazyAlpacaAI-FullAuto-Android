@@ -48,13 +48,14 @@ class TileRecognizer {
         for (row in 0 until grid) for (col in 0 until grid) {
             val x = (insetX + (col + 0.5f) * sampleW / grid).toInt().coerceIn(0, bitmap.width - 1)
             val y = (insetY + (row + 0.5f) * sampleH / grid).toInt().coerceIn(0, bitmap.height - 1)
+            val pixel = bitmap.getPixel(x, y)
             val hsv = FloatArray(3)
-            Color.colorToHSV(bitmap.getPixel(x, y), hsv)
+            Color.colorToHSV(pixel, hsv)
             saturation[(hsv[1] * 4f).toInt().coerceIn(0, 3)]++
             brightness[(hsv[2] * 4f).toInt().coerceIn(0, 3)]++
-            val gray = (Color.red(bitmap.getPixel(x, y)) * 0.299f +
-                Color.green(bitmap.getPixel(x, y)) * 0.587f +
-                Color.blue(bitmap.getPixel(x, y)) * 0.114f) / 255f
+            val gray = (Color.red(pixel) * 0.299f +
+                Color.green(pixel) * 0.587f +
+                Color.blue(pixel) * 0.114f) / 255f
             val lumCell = (row / 6) * 4 + (col / 6)
             luminance[lumCell] += gray
             if (hsv[1] > 0.12f) {
