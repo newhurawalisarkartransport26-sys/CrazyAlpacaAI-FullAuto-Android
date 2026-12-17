@@ -18,6 +18,11 @@ class HybridSearchEngine(
     private val maxDepth: Int = 9,
     private val confidenceFloor: Float = 0.62f
 ) {
+    // Retain the identity of a board-visible triple across the two follow-up
+    // taps. The board is rescanned after every tap, so its visible count drops
+    // from 3 -> 2 -> 1 while the matching tray count rises from 0 -> 1 -> 2.
+    private var activeVisibleTriple: String? = null
+    private var previousActiveRackCount: Int = 0
     private data class State(
         val remaining: IntArray,
         val rack: IntArray,
@@ -54,19 +59,37 @@ class HybridSearchEngine(
         val unknown = tray.count { it.startsWith(UNKNOWN_PREFIX) }
         if (rack.sum() + unknown > TRAY_CAPACITY) return null
 
-        // STRICT VISIBLE-TRIPLE PRIORITY: a set counts only when all three
-        // matching tiles are physically exposed on the board right now.
-        // Tray pairs/triples must never steal priority from a visible board set.
-        // Return one tap only; GameScanner must capture and plan again after it.
+        // Continue a triple that was originally fully visible on the board.
+        // This is essential after its first tap: the next scans see 2 board +
+        // 1 tray, then 1 board + 2 tray. Do not switch to another set mid-clear.
+        val activeName = activeVisibleTriple
+        if (activeName != null) {
+            val activeIndex = ids[activeName]
+            val activeRack = activeIndex?.let { rack[it] } ?: 0
+            val activeBoard = activeIndex?.let { remaining[it] } ?: 0
+            if (activeIndex == null || activeBoard + activeRack < 3 ||
+                (previousActiveRackCount > 0 && activeRack == 0)) {
+                activeVisibleTriple = null
+                previousActiveRackCount = 0
+            } else if (activeRack > 0 && activeBoard > 0) {
+                previousActiveRackCount = activeRack
+                val tile = physicalTile(activeName, visible, strategy) ?: return null
+                return GameSolver.Move(tile, 3, 110_000f + activeRack * 100f + activeBoard)
+            }
+        }
+
+        // Start a triple only when all three matching tiles are exposed on the
+        // board. Existing tray pairs alone cannot pre-empt a visible board set.
         val readyTriples = names.indices.filter { remaining[it] >= 3 }
         if (readyTriples.isNotEmpty()) {
             val type = readyTriples.maxWithOrNull(
-                compareBy<Int> { rack[it] }
-                    .thenBy { remaining[it] }
+                compareBy<Int> { remaining[it] }
                     .thenBy { if (names[it] == normalize(orderTarget.orEmpty())) 1 else 0 }
             ) ?: return null
+            activeVisibleTriple = names[type]
+            previousActiveRackCount = rack[type]
             val tile = physicalTile(names[type], visible, strategy) ?: return null
-            return GameSolver.Move(tile, 3, 100_000f + rack[type] * 100f + remaining[type])
+            return GameSolver.Move(tile, 3, 100_000f + remaining[type])
         }
 
         val target = normalize(orderTarget.orEmpty())
