@@ -25,14 +25,11 @@ class GameController {
         // Detect only exposed cream tile faces and tap their measured centres.
         val cells = boardDetector.detectVisibleTiles(screenshot)
         return try {
-            val matches = if (tileRecognizer.templateCount() > 0) {
-                cells.map {
-                    if (tileRecognizer.isTilePresent(it.image)) tileRecognizer.recognize(it.image)
-                    else null
-                }
-            } else {
-                tileRecognizer.recognizeBatch(cells.map { it.image })
-            }
+            // Always build/update the same visual identity clusters used by
+            // readTray(). Mixing named templates for board tiles with visual_N
+            // identities for tray tiles makes a real triple look like unrelated
+            // pieces, so the solver then chooses apparently random moves.
+            val matches = tileRecognizer.recognizeBatch(cells.map { it.image })
 
             cells.mapIndexedNotNull { index, cell ->
                 val match = matches[index] ?: return@mapIndexedNotNull null
