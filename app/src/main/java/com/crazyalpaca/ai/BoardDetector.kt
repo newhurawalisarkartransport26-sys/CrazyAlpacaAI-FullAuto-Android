@@ -152,9 +152,15 @@ class BoardDetector {
                         val py = sy * 2 + dy
                         if (px >= regionWidth || py >= regionHeight) continue
                         val color = pixels[py * regionWidth + px]
-                        if (Color.red(color) > FACE_RED_MIN &&
-                            Color.green(color) > FACE_GREEN_MIN &&
-                            Color.blue(color) > FACE_BLUE_MIN
+                        val red = Color.red(color)
+                        val green = Color.green(color)
+                        val blue = Color.blue(color)
+                        // Tile faces vary from warm cream to pale grey/yellow.
+                        // Accept the wider face palette but reject green grass.
+                        if ((red > FACE_RED_MIN && green > FACE_GREEN_MIN &&
+                                blue > FACE_BLUE_MIN && red >= green * 0.78f &&
+                                green >= blue * 0.60f) ||
+                            (red > 205 && green > 198 && blue > 178)
                         ) isFace = true
                     }
                 }
@@ -238,9 +244,9 @@ class BoardDetector {
     }
 
     companion object {
-        private const val FACE_RED_MIN = 210
-        private const val FACE_GREEN_MIN = 220
-        private const val FACE_BLUE_MIN = 160
+        private const val FACE_RED_MIN = 182
+        private const val FACE_GREEN_MIN = 172
+        private const val FACE_BLUE_MIN = 118
     }
 
 }
