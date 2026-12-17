@@ -1,38 +1,35 @@
-# Crazy Alpaca AI — NB-Dragon-inspired Android solver
+# Crazy Alpaca AI — hybrid SheepNSheep solver
 
-This branch replaces the earlier beam-search move planner with a Kotlin backtracking engine based on the documented search model in NB-Dragon/SheepSolver.
+This branch integrates two complementary open-source SheepNSheep solver ideas into a native Kotlin Android planner.
 
-## Solver mechanism
+## Combined solver
 
-- Recursive depth-first search over currently verified exposed tile identities.
-- Reversible tray updates: add a tile, clear a matching triple, and restore the exact prior state when a search branch fails.
-- Failed-state memoization to avoid searching the same remaining-board/tray state repeatedly.
-- Seven-slot capacity pruning; unknown tray entries consume slots but never match a tile.
-- Pair-first and alternative move-ordering strategies exposed in the Android UI.
-- Bounded node budget so search cannot run indefinitely on-device.
-- Rescan after each confirmed tap; newly exposed faces are added only after they are visible.
+- **NB-Dragon/SheepSolver-inspired backtracking:** reversible rack updates, pair-first selection, alternative order strategies, and depth-first fallback.
+- **duule/SheepSolver-inspired search:** heuristic priority-queue frontier, breadth-first expansion, parallel root branches, and duplicate-state pruning.
+- **Crazy Alpaca adaptation:** only verified visible tile identities and measured screen coordinates are used. The app returns one tap, then captures and recognizes the board again before choosing the next move.
+- Seven-slot safety: unknown tray tiles consume capacity but never count as a match. At six occupied slots, a move is allowed only when it completes a verified triple.
+- The move planner does not invent hidden tile identities or coordinates.
 
-## Important map limitation
+## Selection and recognition
 
-The original NB-Dragon solver works from a complete layered map with card IDs, card types, and overlap relationships. Its CardContainer builds parent/child edges from intersecting card rectangles, and its operation pool makes child cards available when their covering cards are removed.
+The Android app uses its existing screenshot capture, board detector, tile recognizer, and AccessibilityService tap controller. The 13 requested item categories (diamond, pea, leaf, carrot, socks, barbecue, cake, cotton, fork, glove, cheese, wool, milk) must be learned/detected from actual game imagery; the solver matches visual identities and does not rely on a manually typed item-name list.
 
-The current Crazy Alpaca Android scanner does not recover the full hidden map or those parent/child relationships from a screenshot. This adaptation therefore searches the currently exposed snapshot and then rescans after a tap. It does not claim to reproduce full-map layer-aware planning until the WePlay board topology can be read reliably.
+The board is rescanned after each confirmed tap. This is essential because newly uncovered tiles cannot be known from the current screenshot.
 
-## Android interface
+## Search details
 
-The Android screen keeps the live board scan, seven-slot tray, scan-only mode, full-auto mode, stop control, speed control, and a search-strategy selector. NB-Dragon's upstream repository is a Python command-line tool rather than an Android UI, so this is a native Android interface adapted to the same solver workflow.
+For each possible first tile, the hybrid engine explores a bounded best-first frontier in parallel. Each branch uses NB-Dragon-style ordering and a memoized depth-first fallback. It scores completed triples highest, then pairs, while penalizing isolated singles and tray occupancy. The search is bounded to keep on-device work finite.
 
-## Research and attribution
+## Important limitation
 
-- NB-Dragon/SheepSolver: https://github.com/NB-Dragon/SheepSolver
-- Upstream README documents backtracking and six selection-order modes.
-- Upstream project license: GNU Affero General Public License v3.0. Review the license before redistributing any source-derived implementation.
-- This Android Kotlin implementation is independently written and does not include copied Python source files.
+The upstream SheepNSheep projects operate on game-specific map data. Crazy Alpaca uses a different board layout and visual assets. This adaptation does not claim to know hidden layers or guarantee a full-game win from a screenshot alone. Reliable performance depends on recognition confidence, correct tray detection, accurate tap coordinates, and repeated live-device testing.
 
-## Android capture and input
+## Upstream references and licenses
 
-Screen capture uses Android MediaProjection with explicit user permission; automatic taps use the app's AccessibilityService.
+- NB-Dragon/SheepSolver: https://github.com/NB-Dragon/SheepSolver (AGPL-3.0)
+- duule/SheepSolver: https://github.com/duule/SheepSolver (see upstream LICENSE)
+- This Android integration is a Kotlin adaptation of documented algorithmic ideas; it does not copy upstream source files. Review both upstream licenses before redistribution.
 
-## Validation status
+## Build and tests
 
-Unit tests cover triple clearing, pair completion with a nearly full tray, unknown tray occupancy, confidence filtering, and search completion on a known visible snapshot. Passing these tests does not prove that the app can win an arbitrary live WePlay level; real-device recognition and board-topology validation are still required.
+GitHub Actions runs unit tests and assembles a debug APK on pushes to `fresh-solver-v1`. A successful build artifact is a debug APK for installation/testing, not a claim of guaranteed live-game completion.
