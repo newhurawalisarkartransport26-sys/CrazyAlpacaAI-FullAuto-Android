@@ -5,6 +5,15 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.os.Build
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -19,6 +28,10 @@ class AlpacaAccessibilityService : AccessibilityService() {
         var instance: AlpacaAccessibilityService? = null
             private set
     }
+
+    private var overlayView: View? = null
+    private var overlayStatus: TextView? = null
+    private var overlayWindowManager: WindowManager? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -40,6 +53,104 @@ class AlpacaAccessibilityService : AccessibilityService() {
         }
 
         Log.d(TAG, "Accessibility service connected")
+        showFloatingControls()
+    }
+
+    private fun showFloatingControls() {
+        if (overlayView != null) return
+        overlayWindowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(10, 8, 10, 8)
+            setBackgroundColor(Color.argb(235, 20, 28, 45))
+        }
+        overlayStatus = TextView(this).apply {
+            text = "ALPACA"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(4, 4, 8, 4)
+        }
+        val start = Button(this).apply {
+            text = "START"
+            textSize = 11f
+            setOnClickListener {
+                if (ScreenCaptureService.getLatestFrame() == null) {
+                    overlayStatus?.text = "OPEN APP: CAPTURE"
+                } else {
+                    val scanner = MainActivity.getSharedScanner()
+                    scanner.setListener(object : GameScanner.ScanListener {
+                        override fun onScreenCaptured(bitmap: android.graphics.Bitmap) {}
+                        override fun onScanError(message: String) { overlayStatus?.text = message }
+                        override fun onAutoMove(message: String) { overlayStatus?.text = message.take(22) }
+                    })
+                    scanner.start(true)
+                    overlayStatus?.text = "AUTO ON"
+                }
+            }
+        }
+        val stop = Button(this).apply {
+            text = "STOP"
+            textSize = 11f
+            setOnClickListener {
+                MainActivity.getSharedScanner().stop()
+                overlayStatus?.text = "STOPPED"
+            }
+        }
+        panel.addView(overlayStatus)
+        panel.addView(start)
+        panel.addView(stop)
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = 12
+            y = 180
+        }
+        overlayStatus?.setOnTouchListener(object : View.OnTouchListener {
+            private var startX = 0
+            private var startY = 0
+            private var touchX = 0f
+            private var touchY = 0f
+            override fun onTouch(view: View, event: MotionEvent): Boolean {
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        startX = params.x
+                        startY = params.y
+                        touchX = event.rawX
+                        touchY = event.rawY
+                        return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        params.x = (startX - (event.rawX - touchX).toInt()).coerceAtLeast(0)
+                        params.y = (startY + (event.rawY - touchY).toInt()).coerceAtLeast(0)
+                        overlayWindowManager?.updateViewLayout(panel, params)
+                        return true
+                    }
+                }
+                return false
+            }
+        })
+        try {
+            overlayWindowManager?.addView(panel, params)
+            overlayView = panel
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to show floating controls", e)
+        }
+    }
+
+    private fun removeFloatingControls() {
+        try {
+            overlayView?.let { overlayWindowManager?.removeView(it) }
+        } catch (_: Exception) {}
+        overlayView = null
+        overlayStatus = null
+        overlayWindowManager = null
     }
 
     override fun onAccessibilityEvent(
@@ -113,6 +224,7 @@ class AlpacaAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        removeFloatingControls()
         if (instance === this) {
             instance = null
         }
