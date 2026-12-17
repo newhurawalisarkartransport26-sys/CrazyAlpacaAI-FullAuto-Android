@@ -13,6 +13,9 @@ class GameController {
     fun stop() { autoPlayer.stop(); gameSolver.reset() }
     fun isRunning(): Boolean = autoPlayer.isRunning()
     fun captureCurrentScreen(): Bitmap? = if (isRunning()) ScreenCaptureService.getLatestFrame() else null
+
+    fun captureCurrentFrame(): ScreenCaptureService.FrameSnapshot? =
+        if (isRunning()) ScreenCaptureService.getLatestFrameSnapshot() else null
     fun learnTile(name: String, image: Bitmap) = tileRecognizer.addTemplate(name, image)
 
     fun detectBoard(screenshot: Bitmap, rows: Int, columns: Int, left: Float, top: Float, right: Float, bottom: Float): List<BoardDetector.BoardCell> {
