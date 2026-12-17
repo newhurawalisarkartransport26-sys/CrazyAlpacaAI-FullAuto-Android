@@ -270,11 +270,13 @@ class BoardDetector {
                         // Tile faces vary from warm cream to pale grey/yellow.
                         // Require a majority of the 2x2 sample to be face-coloured
                         // so one bright border pixel cannot join neighbouring cards.
-                        if ((red > FACE_RED_MIN && green > FACE_GREEN_MIN &&
-                                blue > FACE_BLUE_MIN && red >= green * 0.78f &&
-                                green >= blue * 0.60f) ||
-                            (red > 205 && green > 198 && blue > 178)
-                        ) faceVotes++
+                        val warmCream = red > FACE_RED_MIN && green > FACE_GREEN_MIN &&
+                            blue > FACE_BLUE_MIN && red >= green * 0.78f &&
+                            green >= blue * 0.60f
+                        val paleNeutral = red > 168 && green > 162 && blue > 148 &&
+                            maxOf(red, green, blue) - minOf(red, green, blue) < 62
+                        val paleHighlight = red > 205 && green > 198 && blue > 178
+                        if (warmCream || paleNeutral || paleHighlight) faceVotes++
                     }
                 }
                 if (faceVotes >= 2) mask[sy * sampleWidth + sx] = 1
