@@ -36,6 +36,9 @@ class TileRecognizer {
         val spatialHue = FloatArray(48)
         val saturation = FloatArray(4)
         val brightness = FloatArray(4)
+        // Coarse spatial luminance preserves icon silhouette/detail that a
+        // colour histogram alone cannot distinguish between similar tiles.
+        val luminance = FloatArray(16)
         var hueWeight = 0f
         val insetX = (bitmap.width * 0.12f).toInt()
         val insetY = (bitmap.height * 0.12f).toInt()
@@ -49,6 +52,11 @@ class TileRecognizer {
             Color.colorToHSV(bitmap.getPixel(x, y), hsv)
             saturation[(hsv[1] * 4f).toInt().coerceIn(0, 3)]++
             brightness[(hsv[2] * 4f).toInt().coerceIn(0, 3)]++
+            val gray = (Color.red(bitmap.getPixel(x, y)) * 0.299f +
+                Color.green(bitmap.getPixel(x, y)) * 0.587f +
+                Color.blue(bitmap.getPixel(x, y)) * 0.114f) / 255f
+            val lumCell = (row / 6) * 4 + (col / 6)
+            luminance[lumCell] += gray
             if (hsv[1] > 0.12f) {
                 val bin = ((hsv[0] / 360f) * 12f).toInt().coerceIn(0, 11)
                 globalHue[bin] += hsv[1]
@@ -66,7 +74,9 @@ class TileRecognizer {
             saturation[i] /= total
             brightness[i] /= total
         }
-        return TileFeature(globalHue + spatialHue + saturation + brightness)
+        val samplesPerLumCell = (grid / 4f) * (grid / 4f)
+        for (i in luminance.indices) luminance[i] /= samplesPerLumCell
+        return TileFeature(globalHue + spatialHue + saturation + brightness + luminance)
     }
 
     fun addTemplate(name: String, bitmap: Bitmap) {
@@ -239,16 +249,20 @@ class TileRecognizer {
     }
 
     private fun similarity(a: TileFeature, b: TileFeature): Float {
-        if (a.values.size != 68 || b.values.size != 68) return 0f
+        if (a.values.size != 84 || b.values.size != 84) return 0f
         fun overlap(from: Int, to: Int): Float {
             var score = 0f
             for (i in from until to) score += minOf(a.values[i], b.values[i])
             return score
         }
-        return (overlap(0, 12) * 0.25f +
-            overlap(12, 60) * 0.55f +
+        var luminanceError = 0f
+        for (i in 68 until 84) luminanceError += abs(a.values[i] - b.values[i])
+        val luminanceSimilarity = 1f - luminanceError / 16f
+        return (overlap(0, 12) * 0.20f +
+            overlap(12, 60) * 0.45f +
             overlap(60, 64) * 0.10f +
-            overlap(64, 68) * 0.10f).coerceIn(0f, 1f)
+            overlap(64, 68) * 0.10f +
+            luminanceSimilarity * 0.15f).coerceIn(0f, 1f)
     }
 
     fun clearTemplates() = templates.clear()
