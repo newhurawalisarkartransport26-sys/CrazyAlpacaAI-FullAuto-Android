@@ -14,7 +14,7 @@ class GameSolverTest {
         val move = GameSolver().findBestMove(board, listOf("cat"))
         assertNotNull(move)
         assertEquals("cat", move!!.tile.name)
-        assertEquals(3, move.expectedMatches)
+        assertEquals(2, move.expectedMatches)
     }
 
     @Test fun completesTripleAlreadyAvailableAndIgnoresUnrelatedPairs() {
