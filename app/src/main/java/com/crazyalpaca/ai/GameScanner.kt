@@ -57,6 +57,12 @@ class GameScanner(private val controller: GameController, private val config: Ga
             return
         }
         val tiles = controller.analyzeBoard(frame, config)
+        if (tiles.isEmpty()) {
+            // Never fire a power-up or guess a tap when the board detector
+            // cannot confidently locate even one exposed tile.
+            listener?.onAutoMove("NO BOARD TILES DETECTED • NO TAP • rescanning")
+            return
+        }
 
         // Re-read the real tray from the same captured frame. This corrects
         // memory after a restart and detects triples clearing from the tray.
