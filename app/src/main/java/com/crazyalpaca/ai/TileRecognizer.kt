@@ -101,7 +101,7 @@ class TileRecognizer {
     // Match a tray crop only against identities already learned from the
     // board. Do not create new clusters from tray crops: their borders and
     // tray background would otherwise poison the board's visual prototypes.
-    fun recognizeKnown(bitmap: Bitmap, threshold: Float = 0.70f): RecognitionResult? {
+    fun recognizeKnown(bitmap: Bitmap, threshold: Float = TRAY_MATCH_THRESHOLD): RecognitionResult? {
         if (clusters.isEmpty()) return null
         if (isDiamond(bitmap) && clusters.any { it.name == DIAMOND_NAME }) return RecognitionResult(DIAMOND_NAME, 0.99f)
         val feature = extractFeature(bitmap)
@@ -111,7 +111,7 @@ class TileRecognizer {
         val best = ranked.firstOrNull() ?: return null
         val second = ranked.getOrNull(1)
         if (best.confidence < threshold) return null
-        if (second != null && best.confidence - second.confidence < MIN_TRAY_MATCH_MARGIN) return null
+        if (second != null && best.confidence - second.confidence < TRAY_MATCH_MARGIN) return null
         return best
     }
 
@@ -282,7 +282,11 @@ class TileRecognizer {
         private const val DIAMOND_NAME = "diamond"
         private const val DIAMOND_PURPLE_RATIO = 0.075f
         private const val PROTOTYPE_UPDATE_CONFIDENCE = 0.91f
-        private const val MIN_TRAY_MATCH_MARGIN = 0.012f
+        // Tray crops are smaller than board-face crops. Their descriptor confidence
+        // is naturally lower, so use a calibrated lower threshold while retaining
+        // a best-vs-second margin to avoid blindly assigning ambiguous icons.
+        const val TRAY_MATCH_THRESHOLD = 0.60f
+        private const val TRAY_MATCH_MARGIN = 0.006f
         private const val MIN_TILE_FACE_RATIO = 0.07f
         private const val MIN_COVERED_FACE_RATIO = 0.12f
     }
