@@ -147,8 +147,8 @@ class BoardDetector {
     fun isTrayVisible(screenshot: Bitmap): Boolean {
         val left = (screenshot.width * 0.08f).toInt()
         val right = (screenshot.width * 0.92f).toInt()
-        val top = (screenshot.height * 0.775f).toInt()
-        val bottom = (screenshot.height * 0.845f).toInt()
+        val top = (screenshot.height * 0.800f).toInt()
+        val bottom = (screenshot.height * 0.875f).toInt()
         if (right <= left || bottom <= top) return false
         var wood = 0
         var sampled = 0
@@ -182,8 +182,11 @@ class BoardDetector {
         //  keeping neighbouring slots separate.
         val centers = (0 until 7).map { 0.180f + it * 0.1067f }
         val cropW = (width * 0.098f).roundToInt().coerceAtLeast(32)
-        val cropH = (height * 0.045f).roundToInt().coerceAtLeast(32)
-        val centerY = (height * 0.804f).roundToInt()
+        val cropH = (height * 0.055f).roundToInt().coerceAtLeast(32)
+        // On the current portrait game layout the rack cards are centred
+        // around 83.5% of screen height. The old 80.4% crop sampled their
+        // upper border instead of the tile artwork, losing tray matches.
+        val centerY = (height * 0.835f).roundToInt()
         val result = mutableListOf<BoardCell>()
         centers.forEachIndexed { index, ratio ->
             val cx = (width * ratio).roundToInt()
