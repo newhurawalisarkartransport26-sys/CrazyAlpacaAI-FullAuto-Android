@@ -188,7 +188,7 @@ class GameSolver {
     fun reset() { selectedTiles.clear() }
 
     companion object {
-        const val MIN_CONFIDENCE = 0.74f
+        const val MIN_CONFIDENCE = 0.70f
         private const val TRAY_CAPACITY = 7
         private const val UNKNOWN_PREFIX = "__unknown_tray_"
         private const val DIAMOND_TYPE = "diamond"
