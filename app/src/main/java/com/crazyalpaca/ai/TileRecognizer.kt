@@ -30,46 +30,43 @@ class TileRecognizer {
     // A coarse colour/shape signature is more tolerant of small crop offsets.
     fun extractFeature(bitmap: Bitmap): TileFeature {
         require(bitmap.width > 0 && bitmap.height > 0)
-        val grid = 10
-        val insetX = (bitmap.width * 0.18f).toInt()
-        val insetY = (bitmap.height * 0.18f).toInt()
+        // Histogram descriptors survive the scale/crop differences between
+        // board faces and the same artwork inside narrow tray slots.
+        val globalHue = FloatArray(12)
+        val spatialHue = FloatArray(48)
+        val saturation = FloatArray(4)
+        val brightness = FloatArray(4)
+        var hueWeight = 0f
+        val insetX = (bitmap.width * 0.12f).toInt()
+        val insetY = (bitmap.height * 0.12f).toInt()
         val sampleW = (bitmap.width - insetX * 2).coerceAtLeast(1)
         val sampleH = (bitmap.height - insetY * 2).coerceAtLeast(1)
-        val values = FloatArray(grid * grid * 4 + 16)
-        var k = 0
-        val hueHistogram = FloatArray(12)
-        var hueWeight = 0f
-
-        for (row in 0 until grid) {
-            for (col in 0 until grid) {
-                val x = (insetX + (col + 0.5f) * sampleW / grid)
-                    .toInt().coerceIn(0, bitmap.width - 1)
-                val y = (insetY + (row + 0.5f) * sampleH / grid)
-                    .toInt().coerceIn(0, bitmap.height - 1)
-                val pixel = bitmap.getPixel(x, y)
-                val red = Color.red(pixel) / 255f
-                val green = Color.green(pixel) / 255f
-                val blue = Color.blue(pixel) / 255f
-                val luminance = 0.299f * red + 0.587f * green + 0.114f * blue
-                values[k++] = luminance
-                values[k++] = red - green
-                values[k++] = green - blue
-                values[k++] = blue - red
-
-                val hsv = FloatArray(3)
-                Color.colorToHSV(pixel, hsv)
-                val weight = hsv[1]
-                val bin = ((hsv[0] / 360f) * hueHistogram.size)
-                    .toInt().coerceIn(0, hueHistogram.lastIndex)
-                hueHistogram[bin] += weight
-                hueWeight += weight
+        val grid = 24
+        for (row in 0 until grid) for (col in 0 until grid) {
+            val x = (insetX + (col + 0.5f) * sampleW / grid).toInt().coerceIn(0, bitmap.width - 1)
+            val y = (insetY + (row + 0.5f) * sampleH / grid).toInt().coerceIn(0, bitmap.height - 1)
+            val hsv = FloatArray(3)
+            Color.colorToHSV(bitmap.getPixel(x, y), hsv)
+            saturation[(hsv[1] * 4f).toInt().coerceIn(0, 3)]++
+            brightness[(hsv[2] * 4f).toInt().coerceIn(0, 3)]++
+            if (hsv[1] > 0.12f) {
+                val bin = ((hsv[0] / 360f) * 12f).toInt().coerceIn(0, 11)
+                globalHue[bin] += hsv[1]
+                val quadrant = (if (row >= 12) 2 else 0) + (if (col >= 12) 1 else 0)
+                spatialHue[quadrant * 12 + bin] += hsv[1]
+                hueWeight += hsv[1]
             }
         }
-
-        for (i in hueHistogram.indices) {
-            values[k++] = if (hueWeight > 0f) hueHistogram[i] / hueWeight else 0f
+        if (hueWeight > 0f) {
+            for (i in globalHue.indices) globalHue[i] /= hueWeight
+            for (i in spatialHue.indices) spatialHue[i] /= hueWeight
         }
-        return TileFeature(values)
+        val total = (grid * grid).toFloat()
+        for (i in saturation.indices) {
+            saturation[i] /= total
+            brightness[i] /= total
+        }
+        return TileFeature(globalHue + spatialHue + saturation + brightness)
     }
 
     fun addTemplate(name: String, bitmap: Bitmap) {
@@ -93,7 +90,7 @@ class TileRecognizer {
     // Match a tray crop only against identities already learned from the
     // board. Do not create new clusters from tray crops: their borders and
     // tray background would otherwise poison the board's visual prototypes.
-    fun recognizeKnown(bitmap: Bitmap, threshold: Float = 0.78f): RecognitionResult? {
+    fun recognizeKnown(bitmap: Bitmap, threshold: Float = 0.70f): RecognitionResult? {
         if (clusters.isEmpty()) return null
         if (isDiamond(bitmap) && clusters.any { it.name == DIAMOND_NAME }) return RecognitionResult(DIAMOND_NAME, 0.99f)
         val feature = extractFeature(bitmap)
@@ -242,13 +239,16 @@ class TileRecognizer {
     }
 
     private fun similarity(a: TileFeature, b: TileFeature): Float {
-        if (a.values.size != b.values.size) return 0f
-        var distance = 0f
-        for (i in a.values.indices) {
-            val delta = a.values[i] - b.values[i]
-            distance += delta * delta
+        if (a.values.size != 68 || b.values.size != 68) return 0f
+        fun overlap(from: Int, to: Int): Float {
+            var score = 0f
+            for (i in from until to) score += minOf(a.values[i], b.values[i])
+            return score
         }
-        return (1f - sqrt(distance / a.values.size) / 1.25f).coerceIn(0f, 1f)
+        return (overlap(0, 12) * 0.25f +
+            overlap(12, 60) * 0.55f +
+            overlap(60, 64) * 0.10f +
+            overlap(64, 68) * 0.10f).coerceIn(0f, 1f)
     }
 
     fun clearTemplates() = templates.clear()
@@ -260,14 +260,14 @@ class TileRecognizer {
     companion object {
         const val MIN_CONFIDENCE = 0.82f
         const val MIN_MARGIN = 0.025f
-        const val CLUSTER_THRESHOLD = 0.82f
-        const val MIN_CLUSTER_MARGIN = 0.004f
+        const val CLUSTER_THRESHOLD = 0.70f
+        const val MIN_CLUSTER_MARGIN = 0.012f
         const val MIN_ART_VARIANCE = 0.025f
         private const val MAX_PROTOTYPE_WEIGHT = 12
         private const val DIAMOND_NAME = "diamond"
         private const val DIAMOND_PURPLE_RATIO = 0.075f
         private const val PROTOTYPE_UPDATE_CONFIDENCE = 0.91f
-        private const val MIN_TRAY_MATCH_MARGIN = 0.004f
+        private const val MIN_TRAY_MATCH_MARGIN = 0.012f
         private const val MIN_TILE_FACE_RATIO = 0.07f
         private const val MIN_COVERED_FACE_RATIO = 0.12f
     }
