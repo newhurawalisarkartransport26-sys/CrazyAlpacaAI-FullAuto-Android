@@ -52,8 +52,8 @@ class PowerUpManager {
         val halfH = (frame.height * 0.0105f).toInt().coerceAtLeast(7)
         val left = (centerX - halfW).coerceAtLeast(0)
         val top = (centerY - halfH).coerceAtLeast(0)
-        val right = (centerX + halfW).coerceAtMost(frame.width)
-        val bottom = (centerY + halfH).coerceAtMost(frame.height)
+        val right = (centerX + halfW + 1).coerceAtMost(frame.width)
+        val bottom = (centerY + halfH + 1).coerceAtMost(frame.height)
         if (right - left < 8 || bottom - top < 10) return null
 
         val zeroRows = arrayOf(
@@ -80,6 +80,6 @@ class PowerUpManager {
         }
         if (white < 8) return null
         val zeroSimilarity = 1f - mismatch.toFloat() / total
-        return if (zeroSimilarity >= 0.78f) 0 else 1
+        return if (zeroSimilarity >= 0.94f) 0 else 1
     }
 }
