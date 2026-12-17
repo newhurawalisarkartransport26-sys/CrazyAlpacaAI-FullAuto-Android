@@ -208,7 +208,9 @@ class GameScanner(private val controller: GameController, private val config: Ga
         }
         scanning = true
         autoPlay = auto
-        trayMemory.clear()
+        // Preserve the observed tray history when the user pauses and resumes.
+        // Clearing this on every START made the solver believe an already-populated
+        // in-game tray was empty, causing unsafe picks and eventual false pauses.
         lastMoveId = null
         lastMoveAtMs = 0L
         moveInFlight = false
