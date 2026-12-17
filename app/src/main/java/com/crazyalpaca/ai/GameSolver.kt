@@ -15,7 +15,7 @@ class GameSolver {
     )
     private val selectedTiles = mutableListOf<Tile>()
 
-    fun findBestMove(board: List<Tile>, tray: List<String> = emptyList()): Move? {
+    fun findBestMove(board: List<Tile>, tray: List<String> = emptyList(), orderTarget: String? = null): Move? {
         val available = board.filter {
             it.available && it.confidence >= MIN_CONFIDENCE &&
                 it.name.isNotBlank() && it.screenX.isFinite() && it.screenY.isFinite()
@@ -73,10 +73,17 @@ class GameSolver {
         val boardPair = boardCounts.entries.filter { it.value == 2 }
             .maxByOrNull { it.value }?.key
 
+        // The order-bar target is the actual quest objective. If the visible
+        // board plus tray already contains a complete target triple, finish it
+        // before clearing an unrelated group; this earns the next item reward.
+        val objectiveCompletion = orderTarget?.takeIf {
+            (trayCounts[it] ?: 0) + (boardCounts[it] ?: 0) >= 3 &&
+                (boardCounts[it] ?: 0) > 0
+        }
+
         // Near a full rack, only take a move that completes a triple now.
-        // A pair is not a safe move when five or more slots are already occupied:
-        // it can consume the final free slots without clearing anything.
-        val immediateClear = trayPair ?: traySingle ?: boardTriple
+        // A pair is not a safe move when five or more slots are already occupied.
+        val immediateClear = objectiveCompletion ?: trayPair ?: traySingle ?: boardTriple
         if (tray.size >= 5 && immediateClear == null) return null
 
         val planned = immediateClear ?: boardPair ?: bestPlan?.firstType ?: return null
