@@ -24,6 +24,8 @@ import android.view.WindowManager
 
 class ScreenCaptureService : Service() {
 
+    data class FrameSnapshot(val bitmap: Bitmap, val sequence: Long)
+
     companion object {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_RESULT_DATA = "result_data"
@@ -33,8 +35,6 @@ class ScreenCaptureService : Service() {
 
         private const val CHANNEL_ID = "alpaca_capture"
         private const val NOTIFICATION_ID = 1001
-
-        data class FrameSnapshot(val bitmap: Bitmap, val sequence: Long)
 
         @Volatile
         private var latestFrame: Bitmap? = null
