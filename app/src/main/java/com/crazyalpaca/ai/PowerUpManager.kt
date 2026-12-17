@@ -57,23 +57,19 @@ class PowerUpManager {
         if (right - left < 8 || bottom - top < 10) return null
 
         val zeroRows = arrayOf(
-            ".....#.......",
-            "...####......",
-            "...#..##.....",
-            "...#...#.....",
-            "...#...#.....",
-            "...#...#.....",
-            "...#...#.....",
-            "...#..##.....",
-            "....###......"
+            ".............", ".............", ".............", ".............",
+            ".....#.......", "...####......", "...#..##.....",
+            "...#...#.....", "...#...#.....", "...#...#.....",
+            "...#...#.....", "...#..##.....", "....###......",
+            ".............", ".............", ".............", "............."
         )
         var white = 0
         var mismatch = 0
         var total = 0
-        for (y in 0 until 9) {
+        for (y in 0 until 17) {
             for (x in 0 until 13) {
                 val px = left + ((x + 0.5f) * (right - left) / 13f).toInt()
-                val py = top + ((y + 0.5f) * (bottom - top) / 9f).toInt()
+                val py = top + ((y + 0.5f) * (bottom - top) / 17f).toInt()
                 val color = frame.getPixel(px.coerceIn(0, frame.width - 1), py.coerceIn(0, frame.height - 1))
                 val isWhite = Color.red(color) > 175 && Color.green(color) > 175 && Color.blue(color) > 175
                 val expected = zeroRows[y][x] == '#'
