@@ -162,8 +162,13 @@ class GameSolver {
         )
     }
 
-    private fun objectiveBonus(type: String, target: String?): Int =
-        if (target != null && type == target) 100 else 0
+    private fun objectiveBonus(type: String, target: String?): Int = when {
+        target != null && type == target -> 100
+        // Purple diamonds charge the shared Alpaca ability, so prefer them
+        // when the move is otherwise similarly safe.
+        type == DIAMOND_TYPE -> 65
+        else -> 0
+    }
 
     private fun distanceFromCentre(tile: Tile, board: List<Tile>): Float {
         val cx = board.map { it.screenX }.average().toFloat()
@@ -179,6 +184,7 @@ class GameSolver {
         const val MIN_CONFIDENCE = 0.82f
         private const val TRAY_CAPACITY = 7
         private const val UNKNOWN_PREFIX = "__unknown_tray_"
+        private const val DIAMOND_TYPE = "diamond"
         private const val SEARCH_DEPTH = 7
         private const val BEAM_WIDTH = 64
         private const val TRIPLE_REWARD = 180f
