@@ -11,7 +11,6 @@ import kotlin.math.sqrt
  */
 class TileRecognizer {
     data class TileFeature(val values: FloatArray)
-    data class TileTemplate(val name: String, val feature: TileFeature)
     data class RecognitionResult(
         val name: String,
         val confidence: Float,
@@ -23,90 +22,50 @@ class TileRecognizer {
         var samples: Int = 1
     )
 
-    private val templates = mutableListOf<TileTemplate>()
     private val clusters = mutableListOf<ClusterPrototype>()
 
-    /**
-     * Names used by the Crazy Alpaca board. These are valid template labels;
-     * a name is only assigned when a matching visual template has been learned.
-     * Without a reference crop, the recognizer keeps a visual_N identity rather
-     * than guessing that a colour/shape is a particular object.
-     */
-    val supportedItemNames: List<String> = listOf(
-        "diamond", "pea", "leaf", "carrot", "socks", "barbeque",
-        "cake", "cotton", "fork", "glove", "cheese", "wool", "milk"
-    )
-
-    // Sample the centre of each tile to reduce contamination from neighbours.
-    // A coarse colour/shape signature is more tolerant of small crop offsets.
+    // Image-only descriptor: normalized spatial luminance preserves the icon
+    // silhouette, while local HSV signatures distinguish pictures with similar
+    // overall colours. No item catalogue or hand-written object names are used.
     fun extractFeature(bitmap: Bitmap): TileFeature {
         require(bitmap.width > 0 && bitmap.height > 0)
-        // Histogram descriptors survive the scale/crop differences between
-        // board faces and the same artwork inside narrow tray slots.
-        val globalHue = FloatArray(12)
-        val spatialHue = FloatArray(48)
-        val saturation = FloatArray(4)
-        val brightness = FloatArray(4)
-        // Coarse spatial luminance preserves icon silhouette/detail that a
-        // colour histogram alone cannot distinguish between similar tiles.
-        val luminance = FloatArray(16)
-        var hueWeight = 0f
-        val insetX = (bitmap.width * 0.12f).toInt()
-        val insetY = (bitmap.height * 0.12f).toInt()
+        val gray = FloatArray(256) // 16 x 16 normalized luminance map
+        val sat = FloatArray(64)   // 8 x 8 local saturation
+        val hueCos = FloatArray(64)
+        val hueSin = FloatArray(64)
+        val hueWeight = FloatArray(64)
+        val insetX = (bitmap.width * 0.15f).toInt()
+        val insetY = (bitmap.height * 0.15f).toInt()
         val sampleW = (bitmap.width - insetX * 2).coerceAtLeast(1)
         val sampleH = (bitmap.height - insetY * 2).coerceAtLeast(1)
-        val grid = 24
+        val grid = 32
         for (row in 0 until grid) for (col in 0 until grid) {
             val x = (insetX + (col + 0.5f) * sampleW / grid).toInt().coerceIn(0, bitmap.width - 1)
             val y = (insetY + (row + 0.5f) * sampleH / grid).toInt().coerceIn(0, bitmap.height - 1)
             val pixel = bitmap.getPixel(x, y)
+            val r = Color.red(pixel) / 255f
+            val g = Color.green(pixel) / 255f
+            val b = Color.blue(pixel) / 255f
             val hsv = FloatArray(3)
             Color.colorToHSV(pixel, hsv)
-            saturation[(hsv[1] * 4f).toInt().coerceIn(0, 3)]++
-            brightness[(hsv[2] * 4f).toInt().coerceIn(0, 3)]++
-            val gray = (Color.red(pixel) * 0.299f +
-                Color.green(pixel) * 0.587f +
-                Color.blue(pixel) * 0.114f) / 255f
-            val lumCell = (row / 6) * 4 + (col / 6)
-            luminance[lumCell] += gray
-            if (hsv[1] > 0.12f) {
-                val bin = ((hsv[0] / 360f) * 12f).toInt().coerceIn(0, 11)
-                globalHue[bin] += hsv[1]
-                val quadrant = (if (row >= 12) 2 else 0) + (if (col >= 12) 1 else 0)
-                spatialHue[quadrant * 12 + bin] += hsv[1]
-                hueWeight += hsv[1]
+            val grayIndex = (row / 2) * 16 + (col / 2)
+            gray[grayIndex] += 0.299f * r + 0.587f * g + 0.114f * b
+            val cell = (row / 4) * 8 + (col / 4)
+            sat[cell] += hsv[1]
+            val angle = Math.toRadians(hsv[0].toDouble())
+            hueCos[cell] += kotlin.math.cos(angle).toFloat() * hsv[1]
+            hueSin[cell] += kotlin.math.sin(angle).toFloat() * hsv[1]
+            hueWeight[cell] += hsv[1]
+        }
+        for (i in gray.indices) gray[i] /= 4f
+        for (i in sat.indices) {
+            sat[i] /= 16f
+            if (hueWeight[i] > 0.0001f) {
+                hueCos[i] /= hueWeight[i]
+                hueSin[i] /= hueWeight[i]
             }
         }
-        if (hueWeight > 0f) {
-            for (i in globalHue.indices) globalHue[i] /= hueWeight
-            for (i in spatialHue.indices) spatialHue[i] /= hueWeight
-        }
-        val total = (grid * grid).toFloat()
-        for (i in saturation.indices) {
-            saturation[i] /= total
-            brightness[i] /= total
-        }
-        val samplesPerLumCell = (grid / 4f) * (grid / 4f)
-        for (i in luminance.indices) luminance[i] /= samplesPerLumCell
-        return TileFeature(globalHue + spatialHue + saturation + brightness + luminance)
-    }
-
-    fun addTemplate(name: String, bitmap: Bitmap) {
-        require(name.isNotBlank())
-        templates.removeAll { it.name == name }
-        templates.add(TileTemplate(name, extractFeature(bitmap)))
-    }
-
-    fun recognize(bitmap: Bitmap): RecognitionResult? {
-        if (templates.isEmpty()) return null
-        val feature = extractFeature(bitmap)
-        val ranked = templates.map { RecognitionResult(it.name, similarity(feature, it.feature)) }
-            .sortedByDescending { it.confidence }
-        val best = ranked.firstOrNull() ?: return null
-        val second = ranked.getOrNull(1)
-        if (best.confidence < MIN_CONFIDENCE) return null
-        if (second != null && best.confidence - second.confidence < MIN_MARGIN) return null
-        return best.copy(available = true)
+        return TileFeature(gray + sat + hueCos + hueSin)
     }
 
     // Match a tray crop only against identities already learned from the
@@ -114,7 +73,6 @@ class TileRecognizer {
     // tray background would otherwise poison the board's visual prototypes.
     fun recognizeKnown(bitmap: Bitmap, threshold: Float = TRAY_MATCH_THRESHOLD): RecognitionResult? {
         if (clusters.isEmpty()) return null
-        if (isDiamond(bitmap) && clusters.any { it.name == DIAMOND_NAME }) return RecognitionResult(DIAMOND_NAME, 0.99f)
         val feature = extractFeature(bitmap)
         val ranked = clusters.map {
             RecognitionResult(it.name, similarity(feature, it.feature))
@@ -149,7 +107,11 @@ class TileRecognizer {
                 val red = Color.red(pixel)
                 val green = Color.green(pixel)
                 val blue = Color.blue(pixel)
-                if ((red > 185 && green > 172 && blue > 118 && red >= green * 0.78f && green >= blue * 0.60f) || (red > 205 && green > 198 && blue > 178)) cream++
+                val warmCream = red > 185 && green > 172 && blue > 118 && red >= green * 0.78f && green >= blue * 0.60f
+                val paleNeutral = red > 168 && green > 162 && blue > 148 &&
+                    maxOf(red, green, blue) - minOf(red, green, blue) < 62
+                val paleHighlight = red > 205 && green > 198 && blue > 178
+                if (warmCream || paleNeutral || paleHighlight) cream++
                 if (red < 160 && green < 180 && blue < 160) dark++
                 total++
                 x += stepX
@@ -171,32 +133,7 @@ class TileRecognizer {
 
         return bitmaps.mapIndexed { index, bitmap ->
             if (!present[index]) return@mapIndexed null
-            if (isDiamond(bitmap)) {
-                val existing = clusters.firstOrNull { it.name == DIAMOND_NAME }
-                val feature = extractFeature(bitmap)
-                if (existing == null) clusters.add(ClusterPrototype(DIAMOND_NAME, feature))
-                else if (similarity(feature, existing.feature) >= PROTOTYPE_UPDATE_CONFIDENCE) {
-                    existing.feature = feature
-                    existing.samples++
-                }
-                return@mapIndexed RecognitionResult(DIAMOND_NAME, 0.99f, true)
-            }
             val feature = extractFeature(bitmap)
-
-            // Prefer a high-confidence named template when one exists. This
-            // allows board and tray icons to share the same semantic identity.
-            val namedMatches = templates
-                .filter { it.name.lowercase() in supportedItemNames }
-                .map { RecognitionResult(it.name.lowercase(), similarity(feature, it.feature)) }
-                .sortedByDescending { it.confidence }
-            val namedBest = namedMatches.firstOrNull()
-            val namedSecond = namedMatches.getOrNull(1)
-            if (namedBest != null && namedBest.confidence >= MIN_CONFIDENCE &&
-                (namedSecond == null || namedBest.confidence - namedSecond.confidence >= MIN_MARGIN)
-            ) {
-                return@mapIndexed namedBest
-            }
-
             val ranked = clusters.map {
                 RecognitionResult(it.name, similarity(feature, it.feature))
             }.sortedByDescending { it.confidence }
@@ -238,31 +175,6 @@ class TileRecognizer {
         }
     }
 
-    private fun isDiamond(bitmap: Bitmap): Boolean {
-        if (bitmap.width < 12 || bitmap.height < 12) return false
-        val left = (bitmap.width * 0.22f).toInt()
-        val right = (bitmap.width * 0.78f).toInt()
-        val top = (bitmap.height * 0.20f).toInt()
-        val bottom = (bitmap.height * 0.80f).toInt()
-        var purple = 0
-        var sampled = 0
-        val stepX = (bitmap.width / 24).coerceAtLeast(1)
-        val stepY = (bitmap.height / 24).coerceAtLeast(1)
-        var y = top
-        while (y < bottom) {
-            var x = left
-            while (x < right) {
-                val hsv = FloatArray(3)
-                Color.colorToHSV(bitmap.getPixel(x, y), hsv)
-                if (hsv[0] in 245f..315f && hsv[1] > 0.34f && hsv[2] > 0.28f) purple++
-                sampled++
-                x += stepX
-            }
-            y += stepY
-        }
-        return sampled > 0 && purple.toFloat() / sampled >= DIAMOND_PURPLE_RATIO
-    }
-
     private fun hasVisualContent(feature: TileFeature): Boolean {
         var variance = 0f
         var count = 0
@@ -276,37 +188,28 @@ class TileRecognizer {
     }
 
     private fun similarity(a: TileFeature, b: TileFeature): Float {
-        if (a.values.size != 84 || b.values.size != 84) return 0f
-        fun overlap(from: Int, to: Int): Float {
-            var score = 0f
-            for (i in from until to) score += minOf(a.values[i], b.values[i])
-            return score
+        if (a.values.size != 448 || b.values.size != 448) return 0f
+        fun meanAbs(from: Int, to: Int): Float {
+            var error = 0f
+            for (i in from until to) error += abs(a.values[i] - b.values[i])
+            return error / (to - from)
         }
-        var luminanceError = 0f
-        for (i in 68 until 84) luminanceError += abs(a.values[i] - b.values[i])
-        val luminanceSimilarity = 1f - luminanceError / 16f
-        return (overlap(0, 12) * 0.20f +
-            overlap(12, 60) * 0.45f +
-            overlap(60, 64) * 0.10f +
-            overlap(64, 68) * 0.10f +
-            luminanceSimilarity * 0.15f).coerceIn(0f, 1f)
+        val shapeSimilarity = 1f - meanAbs(0, 256)
+        val saturationSimilarity = 1f - meanAbs(256, 320)
+        val hueSimilarity = 1f - (meanAbs(320, 384) + meanAbs(384, 448)) * 0.5f
+        return (shapeSimilarity * 0.48f + saturationSimilarity * 0.16f +
+            hueSimilarity * 0.36f).coerceIn(0f, 1f)
     }
-
-    fun clearTemplates() = templates.clear()
     fun clearClusters() = clusters.clear()
-    fun templateCount(): Int = templates.size
-    fun templateNames(): List<String> = templates.map { it.name }
     fun clusterCount(): Int = clusters.size
 
     companion object {
         const val MIN_CONFIDENCE = 0.82f
         const val MIN_MARGIN = 0.025f
-        const val CLUSTER_THRESHOLD = 0.70f
-        const val MIN_CLUSTER_MARGIN = 0.012f
+        const val CLUSTER_THRESHOLD = 0.73f
+        const val MIN_CLUSTER_MARGIN = 0.018f
         const val MIN_ART_VARIANCE = 0.025f
-        private const val MAX_PROTOTYPE_WEIGHT = 12
-        private const val DIAMOND_NAME = "diamond"
-        private const val DIAMOND_PURPLE_RATIO = 0.075f
+        private const val MAX_PROTOTYPE_WEIGHT = 8
         private const val PROTOTYPE_UPDATE_CONFIDENCE = 0.91f
         // Tray crops are smaller than board-face crops. Their descriptor confidence
         // is naturally lower, so use a calibrated lower threshold while retaining
