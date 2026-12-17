@@ -13,14 +13,13 @@ class HybridSearchEngineTest {
         )
 
     @Test
-    fun clearsAnExistingTripleBeforeOpeningAnotherItem() {
+    fun doesNotTakeBoardTileToCompleteTrayPairWithoutVisibleTriple() {
         val engine = HybridSearchEngine()
         val move = engine.findBestMove(
             listOf(tile(1, "diamond"), tile(2, "pea"), tile(3, "leaf")),
             listOf("diamond", "diamond")
         )
-        assertEquals("diamond", move?.tile?.name)
-        assertEquals(3, move?.expectedMatches)
+        assertNull(move)
     }
 
     @Test
@@ -46,17 +45,13 @@ class HybridSearchEngineTest {
     }
 
     @Test
-    fun usesPairFirstSearchAndReturnsOnlyAVisibleTile() {
+    fun doesNothingWhenNoVisibleTripleExists() {
         val engine = HybridSearchEngine()
         val board = listOf(tile(1, "cheese"), tile(2, "wool"), tile(3, "milk"))
         val move = engine.findBestMove(board, listOf("cheese"))
-        assertEquals("cheese", move?.tile?.name)
-        assertTrueVisible(move, board)
+        assertNull(move)
     }
 
-    private fun assertTrueVisible(move: GameSolver.Move?, board: List<GameSolver.Tile>) {
-        assert(move != null && board.any { it.id == move.tile.id })
-    }
 
     @Test
     fun visibleBoardTripleBeatsTrayPair() {
