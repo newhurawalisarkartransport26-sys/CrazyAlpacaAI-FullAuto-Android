@@ -24,6 +24,18 @@ class HybridSearchEngineTest {
     }
 
     @Test
+    fun choosesVisibleTripleBeforeAnUnrelatedPair() {
+        val engine = HybridSearchEngine()
+        val board = listOf(
+            tile(1, "diamond"), tile(2, "diamond"), tile(3, "diamond"),
+            tile(4, "pea"), tile(5, "pea")
+        )
+        val move = engine.findBestMove(board, emptyList())
+        assertEquals("diamond", move?.tile?.name)
+        assertEquals(3, move?.expectedMatches)
+    }
+
+    @Test
     fun refusesUnsafeMoveWhenSixTraySlotsAreOccupied() {
         val engine = HybridSearchEngine()
         val move = engine.findBestMove(
