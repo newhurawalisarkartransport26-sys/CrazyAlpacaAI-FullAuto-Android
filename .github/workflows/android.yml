@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - crazy-alpaca-v2
+      - fresh-solver-v1
   workflow_dispatch:
 
 permissions:
