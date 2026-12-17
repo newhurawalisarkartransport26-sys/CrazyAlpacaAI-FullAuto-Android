@@ -81,7 +81,7 @@ class AlpacaAccessibilityService : AccessibilityService() {
         val stroke = GestureDescription.StrokeDescription(
             path,
             0,
-            100
+            45
         )
 
         val gesture = GestureDescription.Builder()
