@@ -18,6 +18,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CAPTURE = 100
+        const val EXTRA_REQUEST_CAPTURE = "request_capture_from_overlay"
         @Volatile private var sharedScanner: GameScanner? = null
 
         fun getSharedScanner(): GameScanner {
@@ -69,6 +70,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 if (ScreenCaptureService.getLatestFrame() == null) {
                     status.text = "ENABLE SCREEN CAPTURE FIRST"
+                    requestScreenCapture()
                     return@setOnClickListener
                 }
                 scanner.start(false)
@@ -80,6 +82,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 if (ScreenCaptureService.getLatestFrame() == null) {
                     status.text = "ENABLE SCREEN CAPTURE FIRST"
+                    requestScreenCapture()
                     return@setOnClickListener
                 }
                 if (AlpacaAccessibilityService.instance == null) {
@@ -115,6 +118,13 @@ class MainActivity : Activity() {
         root.addView(auto)
         root.addView(stop)
         setContentView(root)
+
+        if (intent.getBooleanExtra(EXTRA_REQUEST_CAPTURE, false)) {
+            window.decorView.post {
+                status.text = "ALLOW SCREEN CAPTURE TO CONTINUE"
+                requestScreenCapture()
+            }
+        }
     }
 
     private fun requestScreenCapture() {
@@ -133,15 +143,14 @@ class MainActivity : Activity() {
             }
             try {
                 startForegroundService(serviceIntent)
-                status.text = "SCREEN CAPTURE ENABLED"
+                status.text = "SCREEN CAPTURE STARTING • RETURN TO GAME"
             } catch (e: Exception) {
-                status.text = "ERROR: " + e.message
+                status.text = "CAPTURE ERROR: " + (e.message ?: "unknown")
             }
-        } else status.text = "SCREEN CAPTURE DENIED"
+        } else status.text = "SCREEN CAPTURE DENIED • TAP ENABLE AGAIN"
     }
 
     override fun onDestroy() {
-        // Keep scanning available while the user switches to the game.
         scanner.setListener(object : GameScanner.ScanListener {
             override fun onScreenCaptured(bitmap: android.graphics.Bitmap) {}
             override fun onScanError(message: String) {}
