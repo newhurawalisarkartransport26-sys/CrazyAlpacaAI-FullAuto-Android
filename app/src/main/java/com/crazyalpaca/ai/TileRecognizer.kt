@@ -143,9 +143,7 @@ class TileRecognizer {
             val name: String
             val confidence: Float
 
-            if (best != null && best.confidence >= threshold &&
-                (second == null || best.confidence - second.confidence >= MIN_CLUSTER_MARGIN)
-            ) {
+            if (best != null && best.confidence >= threshold) {
                 val cluster = clusters.first { it.name == best.name }
                 // Only let very strong matches update a prototype. A merely
                 // acceptable match may be a different icon with similar colours;
@@ -160,7 +158,11 @@ class TileRecognizer {
                     cluster.samples += 1
                 }
                 name = best.name
-                confidence = best.confidence
+                // Keep a borderline-but-plausible visual match in the same
+                // identity group. The prior margin rejection silently removed
+                // tiles whenever two prototypes were near-duplicates, making
+                // a real three-of-a-kind look like only one or two tiles.
+                confidence = best.confidence.coerceAtLeast(SOLVER_CONFIDENCE_FLOOR)
             } else if (best == null || best.confidence < threshold) {
                 val newName = "visual_" + (clusters.size + 1)
                 clusters.add(ClusterPrototype(newName, feature))
@@ -204,18 +206,19 @@ class TileRecognizer {
     fun clusterCount(): Int = clusters.size
 
     companion object {
-        const val MIN_CONFIDENCE = 0.82f
+        const val MIN_CONFIDENCE = 0.72f
         const val MIN_MARGIN = 0.025f
-        const val CLUSTER_THRESHOLD = 0.73f
-        const val MIN_CLUSTER_MARGIN = 0.018f
+        const val CLUSTER_THRESHOLD = 0.66f
+        const val MIN_CLUSTER_MARGIN = 0.008f
         const val MIN_ART_VARIANCE = 0.025f
         private const val MAX_PROTOTYPE_WEIGHT = 8
         private const val PROTOTYPE_UPDATE_CONFIDENCE = 0.91f
         // Tray crops are smaller than board-face crops. Their descriptor confidence
         // is naturally lower, so use a calibrated lower threshold while retaining
         // a best-vs-second margin to avoid blindly assigning ambiguous icons.
-        const val TRAY_MATCH_THRESHOLD = 0.60f
-        private const val TRAY_MATCH_MARGIN = 0.006f
+        const val TRAY_MATCH_THRESHOLD = 0.54f
+        private const val SOLVER_CONFIDENCE_FLOOR = 0.72f
+        private const val TRAY_MATCH_MARGIN = 0.003f
         private const val MIN_TILE_FACE_RATIO = 0.07f
         private const val MIN_COVERED_FACE_RATIO = 0.12f
     }
