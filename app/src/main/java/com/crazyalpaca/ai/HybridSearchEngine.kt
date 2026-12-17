@@ -54,10 +54,11 @@ class HybridSearchEngine(
         val unknown = tray.count { it.startsWith(UNKNOWN_PREFIX) }
         if (rack.sum() + unknown > TRAY_CAPACITY) return null
 
-        // HARD PRIORITY: if three identical tiles can be completed using
-        // currently exposed tiles plus the tray, do not consider any other
-        // item. Return one tile only; caller must rescan after the tap.
-        val readyTriples = names.indices.filter { remaining[it] + rack[it] >= 3 }
+        // STRICT VISIBLE-TRIPLE PRIORITY: a set counts only when all three
+        // matching tiles are physically exposed on the board right now.
+        // Tray pairs/triples must never steal priority from a visible board set.
+        // Return one tap only; GameScanner must capture and plan again after it.
+        val readyTriples = names.indices.filter { remaining[it] >= 3 }
         if (readyTriples.isNotEmpty()) {
             val type = readyTriples.maxWithOrNull(
                 compareBy<Int> { rack[it] }
