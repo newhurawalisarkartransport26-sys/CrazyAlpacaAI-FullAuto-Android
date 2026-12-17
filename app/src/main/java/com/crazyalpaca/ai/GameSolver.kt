@@ -1,5 +1,10 @@
 package com.crazyalpaca.ai
 
+/**
+ * Plans a short sequence of picks rather than greedily choosing the largest
+ * visible group. The board is re-scanned after every tap, so newly exposed
+ * tiles enter the next plan instead of being guessed in advance.
+ */
 class GameSolver {
     data class Tile(
         val id: Int,
@@ -11,7 +16,19 @@ class GameSolver {
         val screenX: Float = Float.NaN,
         val screenY: Float = Float.NaN
     )
+
     data class Move(val tile: Tile, val expectedMatches: Int, val score: Float)
+
+    private data class PlanState(
+        val board: Map<String, Int>,
+        val tray: Map<String, Int>,
+        val traySize: Int,
+        val cleared: Int,
+        val firstType: String?,
+        val depth: Int,
+        val score: Float
+    )
+
     private val selectedTiles = mutableListOf<Tile>()
 
     fun findBestMove(board: List<Tile>, tray: List<String> = emptyList()): Move? {
@@ -19,48 +36,111 @@ class GameSolver {
             it.available && it.confidence >= MIN_CONFIDENCE &&
                 it.screenX.isFinite() && it.screenY.isFinite()
         }
-        if (available.isEmpty()) return null
+        if (available.isEmpty() || tray.size >= TRAY_CAPACITY) return null
 
-        val trayCounts = tray.groupingBy { it }.eachCount()
         val boardCounts = available.groupingBy { it.name }.eachCount()
+        val trayCounts = tray.groupingBy { it }.eachCount()
+        val start = PlanState(
+            board = boardCounts,
+            tray = trayCounts,
+            traySize = tray.size,
+            cleared = 0,
+            firstType = null,
+            depth = 0,
+            score = evaluate(boardCounts, trayCounts, tray.size, 0)
+        )
 
-        // First take only moves that can finish a triple immediately.
-        val immediate = available.mapNotNull { tile ->
-            val inTray = trayCounts[tile.name] ?: 0
-            val onBoard = boardCounts[tile.name] ?: 0
-            val safe = when {
-                inTray >= 2 -> true
-                inTray == 1 && onBoard >= 2 -> true
-                inTray == 0 && onBoard >= 3 -> true
-                else -> false
+        // Beam search examines different pick orders. A triple clears as soon
+        // as its third tile is selected, regardless of the order of other types.
+        var beam = listOf(start)
+        var best = start
+        repeat(LOOKAHEAD_PICKS) {
+            val next = mutableListOf<PlanState>()
+            for (state in beam) {
+                if (state.score > best.score) best = state
+                for ((type, count) in state.board) {
+                    if (count <= 0) continue
+                    val newBoard = state.board.toMutableMap()
+                    if (count == 1) newBoard.remove(type) else newBoard[type] = count - 1
+
+                    val newTray = state.tray.toMutableMap()
+                    val inTray = (newTray[type] ?: 0) + 1
+                    var newSize = state.traySize + 1
+                    var newCleared = state.cleared
+                    if (inTray == 3) {
+                        newTray.remove(type)
+                        newSize -= 3
+                        newCleared++
+                    } else {
+                        newTray[type] = inTray
+                    }
+                    if (newSize > MAX_SAFE_TRAY_SIZE) continue
+
+                    val first = state.firstType ?: type
+                    val score = evaluate(newBoard, newTray, newSize, newCleared)
+                    next.add(
+                        PlanState(
+                            newBoard, newTray, newSize, newCleared,
+                            first, state.depth + 1, score
+                        )
+                    )
+                }
             }
-            if (!safe) return@mapNotNull null
-            val score = when {
-                inTray >= 2 -> 120f
-                inTray == 1 -> 105f
-                else -> 95f
-            } * tile.confidence.coerceIn(0f, 1f) + onBoard * 3f
-            Move(tile, inTray + onBoard, score)
-        }.maxByOrNull { it.score }
+            if (next.isEmpty()) return@repeat
+            beam = next
+                .distinctBy { stateKey(it) }
+                .sortedByDescending { it.score }
+                .take(BEAM_WIDTH)
+            beam.firstOrNull()?.let { if (it.score > best.score) best = it }
+        }
 
-        if (immediate != null) return immediate
+        val plannedType = (beam.maxByOrNull { it.score } ?: best).firstType
+            ?: return null
+        val candidates = available.filter { it.name == plannedType }
+        val trayCount = trayCounts[plannedType] ?: 0
+        val boardCount = boardCounts[plannedType] ?: 0
+        val projected = trayCount + boardCount
+        val moveScore = evaluate(boardCounts, trayCounts, tray.size, 0)
+        val chosen = candidates.maxByOrNull { tile ->
+            // Prefer a confident, central exposed tile; every tap is followed
+            // by a fresh scan, which discovers any tile revealed underneath.
+            tile.confidence * 100f - distanceFromBoardCentre(tile, available) * 0.01f
+        } ?: return null
 
-        // If no triple is exposed, stage only a small number of pairs. This
-        // allows newly uncovered tiles to complete them while preserving at
-        // least two free tray slots instead of blindly filling all seven.
-        if (tray.size >= MAX_STAGING_TRAY_SIZE) return null
-        return available.mapNotNull { tile ->
-            val inTray = trayCounts[tile.name] ?: 0
-            val onBoard = boardCounts[tile.name] ?: 0
-            val canStage = (inTray == 0 && onBoard >= 2) ||
-                (inTray == 1 && onBoard >= 1)
-            if (!canStage) return@mapNotNull null
+        return Move(chosen, projected, moveScore)
+    }
 
-            val base = if (inTray == 1) 72f else 55f
-            val score = base + onBoard * 4f +
-                tile.confidence.coerceIn(0f, 1f) * 10f - tray.size * 2f
-            Move(tile, inTray + onBoard, score)
-        }.maxByOrNull { it.score }
+    private fun evaluate(
+        board: Map<String, Int>,
+        tray: Map<String, Int>,
+        traySize: Int,
+        cleared: Int
+    ): Float {
+        var potential = 0f
+        for ((type, count) in board) {
+            val total = count + (tray[type] ?: 0)
+            potential += when {
+                total >= 3 -> 22f + (total / 3) * 8f
+                total == 2 -> 12f
+                total == 1 -> 1.5f
+                else -> 0f
+            }
+        }
+        // Strongly penalize a crowded tray; reward plans that clear triples.
+        return cleared * 120f + potential - traySize * 13f - traySize * traySize * 3.5f
+    }
+
+    private fun distanceFromBoardCentre(tile: Tile, board: List<Tile>): Float {
+        val centreX = board.map { it.screenX }.average().toFloat()
+        val centreY = board.map { it.screenY }.average().toFloat()
+        return kotlin.math.abs(tile.screenX - centreX) +
+            kotlin.math.abs(tile.screenY - centreY)
+    }
+
+    private fun stateKey(state: PlanState): String {
+        val b = state.board.toSortedMap().entries.joinToString { "${it.key}:${it.value}" }
+        val t = state.tray.toSortedMap().entries.joinToString { "${it.key}:${it.value}" }
+        return "$b|$t|${state.traySize}|${state.depth}|${state.firstType}"
     }
 
     fun recordSelection(tile: Tile) { selectedTiles.add(tile) }
@@ -69,6 +149,9 @@ class GameSolver {
 
     companion object {
         const val MIN_CONFIDENCE = 0.88f
-        private const val MAX_STAGING_TRAY_SIZE = 5
+        private const val TRAY_CAPACITY = 7
+        private const val MAX_SAFE_TRAY_SIZE = 5
+        private const val LOOKAHEAD_PICKS = 8
+        private const val BEAM_WIDTH = 80
     }
 }
