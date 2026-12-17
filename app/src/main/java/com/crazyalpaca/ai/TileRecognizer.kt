@@ -90,6 +90,22 @@ class TileRecognizer {
         return best.copy(available = true)
     }
 
+    // Match a tray crop only against identities already learned from the
+    // board. Do not create new clusters from tray crops: their borders and
+    // tray background would otherwise poison the board's visual prototypes.
+    fun recognizeKnown(bitmap: Bitmap, threshold: Float = 0.78f): RecognitionResult? {
+        if (clusters.isEmpty()) return null
+        val feature = extractFeature(bitmap)
+        val ranked = clusters.map {
+            RecognitionResult(it.name, similarity(feature, it.feature))
+        }.sortedByDescending { it.confidence }
+        val best = ranked.firstOrNull() ?: return null
+        val second = ranked.getOrNull(1)
+        if (best.confidence < threshold) return null
+        if (second != null && best.confidence - second.confidence < 0.008f) return null
+        return best
+    }
+
     /**
      * Empty board cells are green grass. Real tiles have a cream face or a
      * darkened covered face; this rejects empty grid positions before clustering.
