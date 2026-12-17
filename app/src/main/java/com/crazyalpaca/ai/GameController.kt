@@ -55,8 +55,11 @@ class GameController {
         val cells = boardDetector.detectTrayTiles(screenshot)
         if (cells.isEmpty()) return emptyList()
         return try {
-            val names = cells.map { tileRecognizer.recognizeKnown(it.image) }
-            if (names.any { it == null }) null else names.filterNotNull().map { it.name }
+            // Unknown icons still occupy a rack slot. Use a unique sentinel
+            // so they count toward capacity but can never match a board tile.
+            cells.mapIndexed { index, tile ->
+                tileRecognizer.recognizeKnown(tile.image)?.name ?: "__unknown_tray_$index"
+            }
         } finally {
             boardDetector.releaseCells(cells)
         }
