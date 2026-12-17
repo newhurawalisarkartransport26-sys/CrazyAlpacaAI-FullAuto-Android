@@ -123,7 +123,7 @@ class BoardDetector {
      * grid. The WePlay board is layered and staggered, so grid-cell tapping is wrong.
      */
     fun detectVisibleTiles(screenshot: Bitmap): List<BoardCell> =
-        detectTilesInRegion(screenshot, 0.22f, 0.70f)
+        detectTilesInRegion(screenshot, 0.18f, 0.70f)
 
     fun detectTrayTiles(screenshot: Bitmap): List<BoardCell> =
         detectTilesInRegion(screenshot, 0.75f, 0.87f)
