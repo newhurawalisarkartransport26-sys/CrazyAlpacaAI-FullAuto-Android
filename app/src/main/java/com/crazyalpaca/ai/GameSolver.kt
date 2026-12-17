@@ -20,7 +20,7 @@ class GameSolver {
             it.available && it.confidence >= MIN_CONFIDENCE &&
                 it.name.isNotBlank() && it.screenX.isFinite() && it.screenY.isFinite()
         }
-        if (available.isEmpty() || tray.size >= TRAY_CAPACITY) return null
+        if (available.isEmpty()) return null
 
         val boardCounts = available.groupingBy { it.name }.eachCount()
         val trayCounts = tray.groupingBy { it }.eachCount()
@@ -47,6 +47,10 @@ class GameSolver {
                 1000f
             )
         }
+
+        // A full tray is not a reason to skip a valid triple clear. If no
+        // immediate triple exists, do not add another tile to a full tray.
+        if (tray.size >= TRAY_CAPACITY) return null
 
         // No triple is currently available. Only now may the planner consider
         // building a pair for a later clear.
