@@ -21,6 +21,9 @@ class GameScanner(private val controller: GameController, private val config: Ga
     private val trayMemory = mutableListOf<String>()
     private var lastMoveId: Int? = null
     private var lastMoveAtMs: Long = 0L
+    private var moveInFlight = false
+    private var speedLevel = 0
+    private var currentScanIntervalMs = config.scanIntervalMs
 
     private val scanRunnable = object : Runnable {
         override fun run() {
@@ -42,11 +45,12 @@ class GameScanner(private val controller: GameController, private val config: Ga
             } catch (e: Exception) {
                 listener?.onScanError("Scan error: " + (e.message ?: e.javaClass.simpleName))
             }
-            if (scanning) handler.postDelayed(this, config.scanIntervalMs)
+            if (scanning) handler.postDelayed(this, currentScanIntervalMs)
         }
     }
 
     private fun processAutoMove(frame: Bitmap) {
+        if (moveInFlight) return
         if (AlpacaAccessibilityService.instance == null) {
             listener?.onAutoMove("AUTO PAUSED • enable Accessibility")
             return
@@ -78,7 +82,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         // A tile at the same grid position may be replaced by a newly revealed
         // tile after a successful tap. Do not permanently lock that position.
         val now = SystemClock.elapsedRealtime()
-        if (move.tile.id == lastMoveId && now - lastMoveAtMs < SAME_CELL_COOLDOWN_MS) {
+        if (move.tile.id == lastMoveId && now - lastMoveAtMs < sameCellCooldownMs()) {
             return
         }
         lastMoveId = move.tile.id
@@ -90,15 +94,20 @@ class GameScanner(private val controller: GameController, private val config: Ga
         listener?.onAutoMove(
             "TAPPING ${move.tile.name} • confidence ${(move.tile.confidence * 100).toInt()}%"
         )
+        moveInFlight = true
         controller.executeMove(move) { success ->
             if (success) {
                 // dispatchGesture only confirms Android sent a gesture. Confirm
                 // that the board/tray actually changed before updating tray state.
                 handler.postDelayed({
-                    if (!scanning || !autoPlay) return@postDelayed
+                    if (!scanning || !autoPlay) {
+                        moveInFlight = false
+                        return@postDelayed
+                    }
                     val afterFrame = controller.captureCurrentScreen()
                     if (afterFrame == null) {
                         listener?.onAutoMove("TAP SENT • waiting for screen update")
+                        moveInFlight = false
                         return@postDelayed
                     }
                     try {
@@ -122,9 +131,11 @@ class GameScanner(private val controller: GameController, private val config: Ga
                         }
                     } finally {
                         if (!afterFrame.isRecycled) afterFrame.recycle()
+                        moveInFlight = false
                     }
-                }, TAP_CONFIRM_DELAY_MS)
+                }, tapConfirmDelayMs())
             } else {
+                moveInFlight = false
                 listener?.onAutoMove("TAP FAILED • check Accessibility permission")
                 lastMoveAtMs = SystemClock.elapsedRealtime() - SAME_CELL_COOLDOWN_MS
             }
@@ -200,6 +211,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         trayMemory.clear()
         lastMoveId = null
         lastMoveAtMs = 0L
+        moveInFlight = false
         controller.start()
         listener?.onAutoMove(if (auto) "FULL AUTO STARTED" else "SCAN ONLY STARTED")
         handler.post(scanRunnable)
@@ -208,12 +220,47 @@ class GameScanner(private val controller: GameController, private val config: Ga
     fun stop() {
         scanning = false
         autoPlay = false
+        moveInFlight = false
         handler.removeCallbacks(scanRunnable)
         controller.stop()
         listener?.onAutoMove("STOPPED")
     }
 
     fun isScanning(): Boolean = scanning
+
+    fun cycleSpeed(): String {
+        speedLevel = (speedLevel + 1) % 3
+        currentScanIntervalMs = when (speedLevel) {
+            1 -> 180L
+            2 -> 110L
+            else -> config.scanIntervalMs
+        }
+        val label = getSpeedLabel()
+        if (scanning) {
+            handler.removeCallbacks(scanRunnable)
+            handler.post(scanRunnable)
+        }
+        listener?.onAutoMove("SPEED • $label")
+        return label
+    }
+
+    fun getSpeedLabel(): String = when (speedLevel) {
+        1 -> "FAST 2X"
+        2 -> "TURBO 3X"
+        else -> "NORMAL 1X"
+    }
+
+    private fun tapConfirmDelayMs(): Long = when (speedLevel) {
+        1 -> 130L
+        2 -> 100L
+        else -> TAP_CONFIRM_DELAY_MS
+    }
+
+    private fun sameCellCooldownMs(): Long = when (speedLevel) {
+        1 -> 260L
+        2 -> 180L
+        else -> SAME_CELL_COOLDOWN_MS
+    }
 
     companion object {
         // Gives the game time to animate a tap while allowing newly revealed
