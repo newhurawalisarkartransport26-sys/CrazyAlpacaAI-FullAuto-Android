@@ -76,7 +76,12 @@ class AlpacaAccessibilityService : AccessibilityService() {
             textSize = 11f
             setOnClickListener {
                 if (ScreenCaptureService.getLatestFrame() == null) {
-                    overlayStatus?.text = "OPEN APP: CAPTURE"
+                    val captureIntent = Intent(this, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        putExtra(MainActivity.EXTRA_REQUEST_CAPTURE, true)
+                    }
+                    startActivity(captureIntent)
+                    overlayStatus?.text = "ALLOW SCREEN CAPTURE"
                 } else {
                     val scanner = MainActivity.getSharedScanner()
                     scanner.setListener(object : GameScanner.ScanListener {
