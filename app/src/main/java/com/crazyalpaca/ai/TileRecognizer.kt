@@ -217,10 +217,10 @@ class TileRecognizer {
     fun clusterCount(): Int = clusters.size
 
     companion object {
-        const val MIN_CONFIDENCE = 0.86f
+        const val MIN_CONFIDENCE = 0.82f
         const val MIN_MARGIN = 0.025f
-        const val CLUSTER_THRESHOLD = 0.91f
-        const val MIN_CLUSTER_MARGIN = 0.012f
+        const val CLUSTER_THRESHOLD = 0.86f
+        const val MIN_CLUSTER_MARGIN = 0.008f
         const val MIN_ART_VARIANCE = 0.025f
         private const val MAX_PROTOTYPE_WEIGHT = 12
         private const val MIN_TILE_FACE_RATIO = 0.07f
