@@ -5,10 +5,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HybridSearchEngineTest {
-    private fun tile(id: Int, name: String, x: Float = 100f + id * 30f) =
+    private fun tile(id: Int, name: String, x: Float = 100f + id * 30f, available: Boolean = true) =
         GameSolver.Tile(
             id = id, name = name, row = id, column = 0,
-            confidence = 0.98f, available = true,
+            confidence = 0.98f, available = available,
             screenX = x, screenY = 250f + id
         )
 
