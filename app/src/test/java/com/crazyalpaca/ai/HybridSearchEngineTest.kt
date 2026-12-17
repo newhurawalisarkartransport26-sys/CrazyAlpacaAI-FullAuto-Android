@@ -89,4 +89,30 @@ class HybridSearchEngineTest {
         val move = engine.findBestMove(board, emptyList())
         assertEquals("cake", move?.tile?.name)
     }
+
+    @Test
+    fun keepsFinishingTheSameVisibleTripleAcrossRescans() {
+        val engine = HybridSearchEngine()
+        val firstBoard = listOf(
+            tile(1, "leaf"), tile(2, "leaf"), tile(3, "leaf"),
+            tile(4, "cake")
+        )
+        val first = engine.findBestMove(firstBoard, listOf("diamond", "diamond"))
+        assertEquals("leaf", first?.tile?.name)
+
+        // After the first tap, two leaves remain exposed and one is in the tray.
+        // A separate tray pair must not make the solver switch to diamonds.
+        val secondBoard = listOf(tile(1, "leaf"), tile(2, "leaf"), tile(4, "cake"))
+        val second = engine.findBestMove(
+            secondBoard, listOf("leaf", "diamond", "diamond")
+        )
+        assertEquals("leaf", second?.tile?.name)
+
+        // After the second tap, it must take the final leaf to complete the set.
+        val thirdBoard = listOf(tile(1, "leaf"), tile(4, "cake"))
+        val third = engine.findBestMove(
+            thirdBoard, listOf("leaf", "leaf", "diamond", "diamond")
+        )
+        assertEquals("leaf", third?.tile?.name)
+    }
 }
