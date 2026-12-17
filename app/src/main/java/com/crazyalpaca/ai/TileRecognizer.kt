@@ -113,7 +113,7 @@ class TileRecognizer {
                 val red = Color.red(pixel)
                 val green = Color.green(pixel)
                 val blue = Color.blue(pixel)
-                if (red > 210 && green > 220 && blue > 160) cream++
+                if ((red > 185 && green > 172 && blue > 118 && red >= green * 0.78f && green >= blue * 0.60f) || (red > 205 && green > 198 && blue > 178)) cream++
                 if (red < 160 && green < 180 && blue < 160) dark++
                 total++
                 x += stepX
@@ -207,7 +207,7 @@ class TileRecognizer {
         const val MIN_CLUSTER_MARGIN = 0.012f
         const val MIN_ART_VARIANCE = 0.025f
         private const val MAX_PROTOTYPE_WEIGHT = 12
-        private const val MIN_TILE_FACE_RATIO = 0.12f
-        private const val MIN_COVERED_FACE_RATIO = 0.20f
+        private const val MIN_TILE_FACE_RATIO = 0.07f
+        private const val MIN_COVERED_FACE_RATIO = 0.12f
     }
 }
