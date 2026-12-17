@@ -22,6 +22,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
     private var lastMoveId: Int? = null
     private var lastMoveAtMs: Long = 0L
     private var moveInFlight = false
+    private var lastPowerAtMs = 0L
     private var speedLevel = 0
     private var currentScanIntervalMs = config.scanIntervalMs
 
@@ -76,8 +77,33 @@ class GameScanner(private val controller: GameController, private val config: Ga
             return
         }
 
-        val move = controller.getBestMove(tiles, trayMemory)
+        val orderTarget = controller.readOrderTarget(frame)
+        val move = controller.getBestMove(tiles, trayMemory, orderTarget)
         if (move == null) {
+            // Use only the two recovery powers whose purpose can be inferred
+            // from their on-screen icons: lift a tray item when crowded, or
+            // shuffle when the board has no safe move. Never auto-fire hammer.
+            val now = SystemClock.elapsedRealtime()
+            val power = controller.choosePowerAction(frame, trayMemory.size)
+            if (power != null && now - lastPowerAtMs >= POWER_COOLDOWN_MS) {
+                lastPowerAtMs = now
+                moveInFlight = true
+                val label = if (power == PowerUpManager.Action.LIFT) "LIFT" else "MIX"
+                listener?.onAutoMove("USING $label POWER • tray ${trayMemory.size}/7")
+                controller.executePowerAction(power, frame.width, frame.height) { success ->
+                    if (success) {
+                        handler.postDelayed({
+                            moveInFlight = false
+                            listener?.onAutoMove("$label POWER SENT • rescanning board")
+                        }, POWER_SETTLE_DELAY_MS)
+                    } else {
+                        moveInFlight = false
+                        listener?.onAutoMove("$label POWER TAP FAILED • paused for safety")
+                    }
+                }
+                return
+            }
+
             lastMoveId = null
             lastMoveAtMs = 0L
             val groups = tiles.groupingBy { it.name }.eachCount()
@@ -285,5 +311,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         private const val TAP_CONFIRM_DELAY_MS = 220L
         private const val PIXEL_CHANGE_THRESHOLD = 70
         private const val MIN_CONFIRMED_CHANGE = 0.006f
+        private const val POWER_COOLDOWN_MS = 3500L
+        private const val POWER_SETTLE_DELAY_MS = 900L
     }
 }
