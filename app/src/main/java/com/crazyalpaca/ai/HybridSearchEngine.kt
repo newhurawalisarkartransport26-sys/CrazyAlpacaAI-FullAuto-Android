@@ -63,7 +63,7 @@ class HybridSearchEngine(
         // A nearly full tray only allows a verified immediate triple completion.
         if (tray.size >= TRAY_CAPACITY - 1) {
             val safe = roots.firstOrNull { remaining[it] + rack[it] >= 3 } ?: return null
-            return makeMove(names[safe], visible, remaining, rack, 10_000f, strategy)
+            return makeMove(names[safe], names, visible, remaining, rack, 10_000f, strategy)
         }
 
         val workers = Executors.newFixedThreadPool(minOf(MAX_PARALLEL_ROOTS, roots.size))
@@ -77,7 +77,7 @@ class HybridSearchEngine(
             workers.shutdownNow()
         }
         val best = results.maxByOrNull { it.score } ?: return null
-        return makeMove(names[best.type], visible, remaining, rack, best.score, strategy)
+        return makeMove(names[best.type], names, visible, remaining, rack, best.score, strategy)
     }
 
     private fun searchRoot(
@@ -150,6 +150,7 @@ class HybridSearchEngine(
             val score = evaluate(state, unknown, names, target)
             if (score > bestScore) { bestScore = score; bestState = state }
             if (state.remaining.sum() == 0) {
+                bestState = state
                 bestScore = maxOf(bestScore, score + SOLVED_BONUS)
                 return
             }
@@ -228,12 +229,12 @@ class HybridSearchEngine(
     }
 
     private fun makeMove(
-        type: String, visible: List<GameSolver.Tile>, remaining: IntArray, rack: IntArray,
+        type: String, names: List<String>, visible: List<GameSolver.Tile>, remaining: IntArray, rack: IntArray,
         score: Float, strategy: NbDragonBacktrackingEngine.Strategy
     ): GameSolver.Move? {
         val tile = physicalTile(type, visible, strategy) ?: return null
-        val count = visible.count { normalize(it.name) == type } +
-            rack.getOrNull(remaining.indices.firstOrNull { remaining[it] >= 0 } ?: -1).let { 0 }
+        val index = names.indexOf(type)
+        val count = if (index >= 0) remaining[index] + rack[index] else visible.count { normalize(it.name) == type }
         return GameSolver.Move(tile, count, score)
     }
 
