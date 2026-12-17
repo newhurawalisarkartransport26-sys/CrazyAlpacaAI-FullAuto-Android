@@ -81,7 +81,7 @@ class GameSolver {
         )
         var best: SearchState? = null
 
-        repeat(SEARCH_DEPTH) {
+        for (depth in 0 until SEARCH_DEPTH) {
             val expanded = ArrayList<SearchState>()
             for (state in beam) {
                 val occupied = state.rack.values.sum()
@@ -102,6 +102,9 @@ class GameSolver {
                         reward += TRIPLE_REWARD
                     } else {
                         nextRack[type] = newCount
+                        // Filling the seventh slot without a triple is an
+                        // immediate loss, so never include that branch.
+                        if (nextRack.values.sum() >= TRAY_CAPACITY) continue
                         reward += if (newCount == 2) PAIR_REWARD else SINGLE_REWARD
                     }
 
@@ -115,17 +118,13 @@ class GameSolver {
                     expanded.add(next)
                 }
             }
-            if (expanded.isEmpty()) return@repeat
+            if (expanded.isEmpty()) break
 
             val ranked = expanded
                 .distinctBy { stateKey(it) }
                 .sortedByDescending { it.score + it.depth * 0.25f }
             beam = ranked.take(BEAM_WIDTH)
-            val candidate = beam.maxByOrNull { it.score + it.depth * 0.25f }
-            if (candidate != null &&
-                (best == null || candidate.score + candidate.depth * 0.25f >
-                    best!!.score + best!!.depth * 0.25f)
-            ) best = candidate
+            best = beam.maxByOrNull { it.score + it.depth * 0.25f }
         }
         return best?.firstType
     }
