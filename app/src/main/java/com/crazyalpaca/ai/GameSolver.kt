@@ -94,7 +94,20 @@ class GameSolver {
             beam.firstOrNull()?.let { if (it.score > best.score) best = it }
         }
 
-        val plannedType = (beam.maxByOrNull { it.score } ?: best).firstType
+        // Complete an existing tray pair first. This is the safest move:
+        // it clears three matching tiles immediately and frees tray capacity.
+        // Next prefer a type that can become a triple using only visible tiles.
+        val trayPair = trayCounts.entries
+            .filter { it.value == 2 && (boardCounts[it.key] ?: 0) > 0 }
+            .maxByOrNull { boardCounts[it.key] ?: 0 }?.key
+        val oneInTray = trayCounts.entries
+            .filter { it.value == 1 && (boardCounts[it.key] ?: 0) >= 2 }
+            .maxByOrNull { boardCounts[it.key] ?: 0 }?.key
+        val visibleTriple = boardCounts.entries
+            .filter { it.value >= 3 }
+            .maxByOrNull { it.value }?.key
+        val plannedType = trayPair ?: oneInTray ?: visibleTriple
+            ?: (beam.maxByOrNull { it.score } ?: best).firstType
             ?: return null
         val candidates = available.filter { it.name == plannedType }
         val trayCount = trayCounts[plannedType] ?: 0
