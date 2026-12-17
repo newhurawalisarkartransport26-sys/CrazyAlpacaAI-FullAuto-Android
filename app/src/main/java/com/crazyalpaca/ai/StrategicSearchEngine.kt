@@ -84,13 +84,10 @@ class StrategicSearchEngine(
                         rack[type] = 0
                         cleared++
                     }
-                    val occupied = rack.sum() + (occupiedInitially - initialRack.sum())
                     // Unknown tray icons consume capacity, but never match.
                     val unknownOccupied = tray.count { it.startsWith(UNKNOWN_PREFIX) }
                     val totalOccupied = rack.sum() + unknownOccupied
                     if (totalOccupied >= TRAY_CAPACITY) continue
-                    val singles = rack.count { it == 1 }
-                    val pairs = rack.count { it == 2 }
                     val risk = node.risk + if (rack[type] == 1) 1 else 0
                     next.add(Node(
                         remaining, rack,
