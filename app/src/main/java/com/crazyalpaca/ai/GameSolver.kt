@@ -73,8 +73,13 @@ class GameSolver {
         val boardPair = boardCounts.entries.filter { it.value == 2 }
             .maxByOrNull { it.value }?.key
 
-        val planned = trayPair ?: traySingle ?: boardTriple ?: boardPair
-            ?: bestPlan?.firstType ?: return null
+        // Near a full rack, only take a move that completes a triple now.
+        // A pair is not a safe move when five or more slots are already occupied:
+        // it can consume the final free slots without clearing anything.
+        val immediateClear = trayPair ?: traySingle ?: boardTriple
+        if (tray.size >= 5 && immediateClear == null) return null
+
+        val planned = immediateClear ?: boardPair ?: bestPlan?.firstType ?: return null
         val candidates = available.filter { it.name == planned }
         val chosen = candidates.maxByOrNull { tile ->
             tile.confidence * 100f - distanceFromCentre(tile, available) * 0.02f
