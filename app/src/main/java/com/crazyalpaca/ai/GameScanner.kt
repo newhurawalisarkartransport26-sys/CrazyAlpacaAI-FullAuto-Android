@@ -60,10 +60,14 @@ class GameScanner(private val controller: GameController, private val config: Ga
         // Re-read the real tray from the same captured frame. This corrects
         // memory after a restart and detects triples clearing from the tray.
         val observedTray = controller.readTray(frame)
-        if (observedTray != null) {
-            trayMemory.clear()
-            trayMemory.addAll(observedTray)
+        if (observedTray == null) {
+            // Do not guess from tap history when the live tray cannot be read.
+            // A wrong tray count can silently fill all seven slots.
+            listener?.onAutoMove("TRAY UNREADABLE • NO TAP • rechecking")
+            return
         }
+        trayMemory.clear()
+        trayMemory.addAll(observedTray)
 
         if (trayMemory.size >= config.trayCapacity) {
             // Keep scanning while full so a clear or manual correction can be
