@@ -115,4 +115,16 @@ class HybridSearchEngineTest {
         )
         assertEquals("leaf", third?.tile?.name)
     }
+
+    @Test
+    fun startsANewVisibleTripleAfterPreviousSetCompletes() {
+        val engine = HybridSearchEngine()
+        val first = listOf(tile(1, "leaf"), tile(2, "leaf"), tile(3, "leaf"))
+        assertEquals("leaf", engine.findBestMove(first, emptyList())?.tile?.name)
+
+        // The previous triple has now moved fully into the tray and cleared.
+        // A newly exposed set must be treated as a fresh visible triple.
+        val next = listOf(tile(4, "cake"), tile(5, "cake"), tile(6, "cake"))
+        assertEquals("cake", engine.findBestMove(next, emptyList())?.tile?.name)
+    }
 }
