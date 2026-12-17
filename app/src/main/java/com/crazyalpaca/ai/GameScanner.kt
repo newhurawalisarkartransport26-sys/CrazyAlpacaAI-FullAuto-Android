@@ -56,8 +56,10 @@ class GameScanner(private val controller: GameController, private val config: Ga
             return
         }
         if (trayMemory.size >= config.trayCapacity) {
-            listener?.onAutoMove("PAUSED • tray safety limit reached")
-            stop()
+            // Keep scanning while the tray is full. A hard stop prevents the
+            // scanner from noticing a match/clear or a user correction.
+            // Never risk another pick until the observed tray has room.
+            listener?.onAutoMove("TRAY FULL • waiting for a clear • ${trayMemory.size}/${config.trayCapacity}")
             return
         }
 
@@ -253,8 +255,8 @@ class GameScanner(private val controller: GameController, private val config: Ga
     }
 
     private fun tapConfirmDelayMs(): Long = when (speedLevel) {
-        1 -> 130L
-        2 -> 100L
+        1 -> 170L
+        2 -> 210L
         else -> TAP_CONFIRM_DELAY_MS
     }
 
@@ -270,6 +272,6 @@ class GameScanner(private val controller: GameController, private val config: Ga
         private const val SAME_CELL_COOLDOWN_MS = 450L
         private const val TAP_CONFIRM_DELAY_MS = 220L
         private const val PIXEL_CHANGE_THRESHOLD = 70
-        private const val MIN_CONFIRMED_CHANGE = 0.003f
+        private const val MIN_CONFIRMED_CHANGE = 0.006f
     }
 }
