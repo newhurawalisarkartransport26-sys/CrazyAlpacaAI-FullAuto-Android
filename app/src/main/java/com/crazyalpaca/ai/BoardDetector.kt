@@ -130,10 +130,13 @@ class BoardDetector {
         // pass can merge touching cream faces into one oversized component.
         val width = screenshot.width
         val height = screenshot.height
-        val centers = (0 until 7).map { 0.157f + it * 0.1143f }
-        val cropW = (width * 0.084f).roundToInt().coerceAtLeast(32)
-        val cropH = (height * 0.040f).roundToInt().coerceAtLeast(32)
-        val centerY = (height * 0.808f).roundToInt()
+        // Calibrated against the seven evenly spaced rack cards on the
+        //  portrait game screen. Wider crops include the full artwork while
+        //  keeping neighbouring slots separate.
+        val centers = (0 until 7).map { 0.180f + it * 0.1067f }
+        val cropW = (width * 0.098f).roundToInt().coerceAtLeast(32)
+        val cropH = (height * 0.045f).roundToInt().coerceAtLeast(32)
+        val centerY = (height * 0.804f).roundToInt()
         val result = mutableListOf<BoardCell>()
         centers.forEachIndexed { index, ratio ->
             val cx = (width * ratio).roundToInt()
