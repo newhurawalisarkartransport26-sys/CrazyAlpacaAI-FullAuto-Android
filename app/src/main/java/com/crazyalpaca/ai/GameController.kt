@@ -6,6 +6,7 @@ class GameController {
     private val boardDetector = BoardDetector()
     private val tileRecognizer = TileRecognizer()
     private val gameSolver = GameSolver()
+    private val strategicSearch = StrategicSearchEngine()
     private val autoPlayer = AutoPlayer()
     private val powerUpManager = PowerUpManager()
 
@@ -96,7 +97,7 @@ class GameController {
         tiles: List<GameSolver.Tile>,
         tray: List<String>,
         orderTarget: String? = null
-    ): GameSolver.Move? = gameSolver.findBestMove(tiles, tray, orderTarget)
+    ): GameSolver.Move? = strategicSearch.findBestMove(tiles, tray, orderTarget)
     fun executeMove(move: GameSolver.Move, callback: ((Boolean) -> Unit)? = null) =
         autoPlayer.executeMove(move, callback)
     fun getAutoPlayer(): AutoPlayer = autoPlayer
