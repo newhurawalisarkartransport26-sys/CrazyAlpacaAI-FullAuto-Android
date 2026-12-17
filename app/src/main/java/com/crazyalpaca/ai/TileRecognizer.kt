@@ -162,7 +162,7 @@ class TileRecognizer {
                 // identity group. The prior margin rejection silently removed
                 // tiles whenever two prototypes were near-duplicates, making
                 // a real three-of-a-kind look like only one or two tiles.
-                confidence = best.confidence.coerceAtLeast(SOLVER_CONFIDENCE_FLOOR)
+                confidence = best.confidence
             } else if (best == null || best.confidence < threshold) {
                 val newName = "visual_" + (clusters.size + 1)
                 clusters.add(ClusterPrototype(newName, feature))
@@ -217,7 +217,6 @@ class TileRecognizer {
         // is naturally lower, so use a calibrated lower threshold while retaining
         // a best-vs-second margin to avoid blindly assigning ambiguous icons.
         const val TRAY_MATCH_THRESHOLD = 0.54f
-        private const val SOLVER_CONFIDENCE_FLOOR = 0.72f
         private const val TRAY_MATCH_MARGIN = 0.003f
         private const val MIN_TILE_FACE_RATIO = 0.07f
         private const val MIN_COVERED_FACE_RATIO = 0.12f
