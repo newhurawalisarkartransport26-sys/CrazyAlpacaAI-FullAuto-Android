@@ -53,7 +53,7 @@ class GameController {
 
     fun readTray(screenshot: Bitmap): List<String>? {
         val cells = boardDetector.detectTrayTiles(screenshot)
-        if (cells.isEmpty()) return emptyList()
+        if (cells.isEmpty()) return if (boardDetector.isTrayVisible(screenshot)) emptyList() else null
         return try {
             // Unknown icons still occupy a rack slot. Use a unique sentinel
             // so they count toward capacity but can never match a board tile.
