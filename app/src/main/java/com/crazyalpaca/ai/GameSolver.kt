@@ -25,7 +25,31 @@ class GameSolver {
         val boardCounts = available.groupingBy { it.name }.eachCount()
         val trayCounts = tray.groupingBy { it }.eachCount()
 
-        // Complete existing rack pairs first: this clears three tiles with one tap.
+        // FIRST PRIORITY: finish any triple that can be cleared with one tap.
+        // Do this before considering pairs, objectives, or any new tray tile.
+        val immediateTriple = boardCounts.entries
+            .filter { (trayCounts[it.key] ?: 0) + it.value >= 3 && it.value > 0 }
+            .maxByOrNull { entry ->
+                (trayCounts[entry.key] ?: 0) * 100 +
+                    entry.value * 10 + objectiveBonus(entry.key, orderTarget)
+            }
+            ?.key
+
+        if (immediateTriple != null) {
+            val tripleTile = available
+                .filter { it.name == immediateTriple }
+                .maxByOrNull { tile ->
+                    tile.confidence * 100f - distanceFromCentre(tile, available) * 0.015f
+                } ?: return null
+            return Move(
+                tripleTile,
+                (trayCounts[immediateTriple] ?: 0) + (boardCounts[immediateTriple] ?: 0),
+                1000f
+            )
+        }
+
+        // No triple is currently available. Only now may the planner consider
+        // building a pair for a later clear.
         val rackPair = trayCounts.entries
             .filter { it.value == 2 && (boardCounts[it.key] ?: 0) > 0 }
             .maxByOrNull { (boardCounts[it.key] ?: 0) + objectiveBonus(it.key, orderTarget) }
