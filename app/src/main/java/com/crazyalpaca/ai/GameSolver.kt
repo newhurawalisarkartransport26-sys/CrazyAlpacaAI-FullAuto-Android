@@ -81,12 +81,22 @@ class GameSolver {
                 (boardCounts[it] ?: 0) > 0
         }
 
+        // When the order target has at least two visible copies (including
+        // one already in the rack), build that quest group before opening an
+        // unrelated singleton. This is limited to a roomy rack; near capacity
+        // the solver still insists on an immediate triple clear.
+        val objectiveProgress = orderTarget?.takeIf {
+            (boardCounts[it] ?: 0) > 0 &&
+                (boardCounts[it] ?: 0) + (trayCounts[it] ?: 0) >= 2 &&
+                tray.size <= 4
+        }
+
         // Near a full rack, only take a move that completes a triple now.
-        // A pair is not a safe move when five or more slots are already occupied.
         val immediateClear = objectiveCompletion ?: trayPair ?: traySingle ?: boardTriple
         if (tray.size >= 5 && immediateClear == null) return null
 
-        val planned = immediateClear ?: boardPair ?: bestPlan?.firstType ?: return null
+        val planned = objectiveCompletion ?: objectiveProgress ?: immediateClear
+            ?: boardPair ?: bestPlan?.firstType ?: return null
         val candidates = available.filter { it.name == planned }
         val chosen = candidates.maxByOrNull { tile ->
             tile.confidence * 100f - distanceFromCentre(tile, available) * 0.02f
