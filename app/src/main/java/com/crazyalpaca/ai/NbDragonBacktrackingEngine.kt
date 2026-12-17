@@ -134,8 +134,8 @@ class NbDragonBacktrackingEngine(
             return Plan(null, solved, explored, solution?.size ?: bestDepth, strategy)
         }
 
-        val chosen = choosePhysicalTile(firstName, visible, strategy) ?: return
-            Plan(null, solved, explored, solution?.size ?: bestDepth, strategy)
+        val chosen = choosePhysicalTile(firstName, visible, strategy)
+            ?: return Plan(null, solved, explored, solution?.size ?: bestDepth, strategy)
         val expected = (visible.count { norm(it.name) == firstName } +
             tray.count { !it.startsWith(UNKNOWN_PREFIX) && norm(it) == firstName })
         return Plan(
