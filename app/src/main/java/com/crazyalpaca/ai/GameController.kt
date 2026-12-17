@@ -7,6 +7,7 @@ class GameController {
     private val tileRecognizer = TileRecognizer()
     private val gameSolver = GameSolver()
     private val autoPlayer = AutoPlayer()
+    private val powerUpManager = PowerUpManager()
 
     fun start() = autoPlayer.start()
     fun stop() { autoPlayer.stop(); gameSolver.reset() }
@@ -61,8 +62,35 @@ class GameController {
         }
     }
 
-    fun getBestMove(tiles: List<GameSolver.Tile>, tray: List<String>): GameSolver.Move? =
-        gameSolver.findBestMove(tiles, tray)
+    fun readOrderTarget(screenshot: Bitmap): String? {
+        val cell = boardDetector.detectOrderTile(screenshot) ?: return null
+        return try {
+            tileRecognizer.recognizeKnown(cell.image, threshold = 0.64f)?.name
+        } finally {
+            boardDetector.releaseCells(listOf(cell))
+        }
+    }
+
+    fun choosePowerAction(screenshot: Bitmap, traySize: Int): PowerUpManager.Action? {
+        val inventory = powerUpManager.readInventory(screenshot) ?: return null
+        return powerUpManager.choose(inventory, traySize, safeMoveExists = false)
+    }
+
+    fun executePowerAction(
+        action: PowerUpManager.Action,
+        screenWidth: Int,
+        screenHeight: Int,
+        callback: ((Boolean) -> Unit)? = null
+    ) {
+        val point = powerUpManager.tapPoint(action, screenWidth, screenHeight)
+        autoPlayer.tapTile(point.first, point.second, callback)
+    }
+
+    fun getBestMove(
+        tiles: List<GameSolver.Tile>,
+        tray: List<String>,
+        orderTarget: String? = null
+    ): GameSolver.Move? = gameSolver.findBestMove(tiles, tray, orderTarget)
     fun executeMove(move: GameSolver.Move, callback: ((Boolean) -> Unit)? = null) =
         autoPlayer.executeMove(move, callback)
     fun getAutoPlayer(): AutoPlayer = autoPlayer
