@@ -285,10 +285,10 @@ class BoardDetector {
             val face = Bitmap.createBitmap(
                 screenshot, faceLeft, faceTop, faceWidth, faceHeight
             )
-            val outerTop = (faceTop - (7f * scale).roundToInt()).coerceAtLeast(0)
-            val outerBottom = (faceBottom + (24f * scale).roundToInt())
-                .coerceAtMost(screenshot.height)
-            val bounds = Rect(faceLeft, outerTop, faceRight, outerBottom)
+            // IMPORTANT: tap coordinates must be the centre of the detected
+            // face itself. Extending bounds below the face shifts the tap into
+            // the gap/next layer and can make an apparently valid move miss.
+            val bounds = Rect(faceLeft, faceTop, faceRight, faceBottom)
             detected.add(BoardCell(componentId++, 0, bounds, face))
         }
 
