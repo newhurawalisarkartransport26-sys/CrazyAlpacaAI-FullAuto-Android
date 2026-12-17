@@ -140,6 +140,38 @@ class BoardDetector {
         return BoardCell(-1, -1, Rect(left, top, right, bottom), image)
     }
 
+    /**
+     * Distinguish a genuinely empty rack from a failed tray crop. The wood
+     * frame remains visible around empty slots, even when no tile faces exist.
+     */
+    fun isTrayVisible(screenshot: Bitmap): Boolean {
+        val left = (screenshot.width * 0.08f).toInt()
+        val right = (screenshot.width * 0.92f).toInt()
+        val top = (screenshot.height * 0.775f).toInt()
+        val bottom = (screenshot.height * 0.845f).toInt()
+        if (right <= left || bottom <= top) return false
+        var wood = 0
+        var sampled = 0
+        val stepX = ((right - left) / 70).coerceAtLeast(1)
+        val stepY = ((bottom - top) / 24).coerceAtLeast(1)
+        var y = top
+        while (y < bottom) {
+            var x = left
+            while (x < right) {
+                val color = screenshot.getPixel(x, y)
+                val r = Color.red(color)
+                val g = Color.green(color)
+                val bl = Color.blue(color)
+                if (r in 55..190 && g in 25..125 && bl < 100 &&
+                    r > g * 1.15f && g > bl * 1.10f) wood++
+                sampled++
+                x += stepX
+            }
+            y += stepY
+        }
+        return sampled > 0 && wood.toFloat() / sampled >= 0.025f
+    }
+
     fun detectTrayTiles(screenshot: Bitmap): List<BoardCell> {
         // Read each of the seven tray slots independently. A connected-component
         // pass can merge touching cream faces into one oversized component.
