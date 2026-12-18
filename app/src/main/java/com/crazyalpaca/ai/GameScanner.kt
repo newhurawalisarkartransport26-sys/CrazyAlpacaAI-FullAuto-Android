@@ -82,8 +82,8 @@ class GameScanner(private val controller: GameController, private val config: Ga
         val orderTarget = controller.readOrderTarget(frame)
         val move = controller.getBestMove(tiles, trayMemory, orderTarget)
         if (move == null) {
-            if (tryUseRecoveryPower(frame, trayMemory.size)) return
-
+            // Strict mode: do not tap power-ups or unrelated tiles when no
+            // immediately completable triple is visible.
             lastMoveId = null
             lastMoveAtMs = 0L
             val groups = tiles.groupingBy { it.name }.eachCount()
@@ -93,7 +93,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
                 .take(3)
                 .joinToString { "${it.key}:${it.value}" }
             listener?.onAutoMove(
-                "NO SAFE MOVE • recognised ${tiles.size} • pairs/triples: " +
+                "WAITING • no safe triple • recognised ${tiles.size} • groups: " +
                     if (groups.isBlank()) "none" else groups
             )
             return
@@ -111,7 +111,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         val beforeBoardCount = tiles.count { it.name.equals(move.tile.name, ignoreCase = true) }
         val beforeTray = trayMemory.toList()
         listener?.onAutoMove(
-            "TAPPING ${move.tile.name} • confidence ${(move.tile.confidence * 100).toInt()}%"
+            "TAPPING MATCH • ${move.expectedMatches} matching tiles • confidence ${(move.tile.confidence * 100).toInt()}%"
         )
         moveInFlight = true
         controller.executeMove(move) { success ->
