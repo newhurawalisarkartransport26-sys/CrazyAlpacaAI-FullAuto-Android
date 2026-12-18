@@ -17,6 +17,16 @@ class GameSolverTest {
         assertEquals("pea", move!!.tile.name)
     }
 
+    @Test fun clearsVisibleBoardTripleBeforeCompletingTrayPair() {
+        val board = listOf(
+            tile(1, "pea"), tile(2, "pea"), tile(3, "pea"),
+            tile(4, "carrot")
+        )
+        val move = GameSolver().findBestMove(board, listOf("carrot", "carrot"))
+        assertNotNull(move)
+        assertEquals("pea", move!!.tile.name)
+    }
+
     @Test fun completesTrayPairUsingOneExposedTile() {
         val move = GameSolver().findBestMove(
             listOf(tile(1, "pea"), tile(2, "carrot"), tile(3, "leaf")),
