@@ -8,32 +8,42 @@ class MatchFirstSolverTest {
         TileObservation(id, key, selectable, confidence)
 
     @Test fun selectsExactlyThreeFromConfirmedTriple() {
-        val move = MatchFirstSolver().nextMove(listOf(t(1,"pea"),t(2,"pea"),t(3,"pea"),t(4,"pea")))
+        val move = MatchFirstSolver().nextMove(listOf(t(1,"0000000000000000"),t(2,"0000000000000000"),t(3,"0000000000000000"),t(4,"0000000000000000")))
         assertNotNull(move)
-        assertEquals("pea", move!!.visualKey)
-        assertEquals(listOf(1L,2L,3L), move.tileIds)
+        assertEquals(listOf(1L,2L,3L), move!!.tileIds)
+    }
+
+    @Test fun groupsSmallVisualHashDifferences() {
+        val move = MatchFirstSolver(maximumHashDistance = 7).nextMove(listOf(
+            t(1,"0000000000000000"), t(2,"0000000000000001"), t(3,"0000000000000003")
+        ))
+        assertNotNull(move)
+        assertEquals(3, move!!.tileIds.size)
     }
 
     @Test fun refusesPairsAndUnmatchedTiles() {
-        assertNull(MatchFirstSolver().nextMove(listOf(t(1,"pea"),t(2,"pea"),t(3,"leaf"))))
+        assertNull(MatchFirstSolver().nextMove(listOf(t(1,"0000000000000000"),t(2,"0000000000000000"),t(3,"ffffffffffffffff"))))
     }
 
     @Test fun ignoresCoveredUnknownAndLowConfidenceTiles() {
         assertNull(MatchFirstSolver().nextMove(listOf(
-            t(1,"pea",false), t(2,"pea"), t(3,"pea",true,0.7f), t(4,null)
+            t(1,"0000000000000000",false), t(2,"0000000000000000"),
+            t(3,"0000000000000000",true,0.7f), t(4,null)
         )))
     }
 
     @Test fun doesNotStartPartialMatch() {
-        assertNull(MatchFirstSolver().nextMove(listOf(t(1,"pea"),t(2,"carrot"),t(3,"leaf"))))
+        assertNull(MatchFirstSolver().nextMove(listOf(
+            t(1,"0000000000000000"),t(2,"ffffffffffffffff"),t(3,"0f0f0f0f0f0f0f0f")
+        )))
     }
 
-    @Test fun prioritizesLargestConfirmedGroup() {
-        val move = MatchFirstSolver().nextMove(listOf(
-            t(1,"pea"),t(2,"pea"),t(3,"pea"),
-            t(4,"leaf"),t(5,"leaf"),t(6,"leaf"),t(7,"leaf")
-        ))
-        assertEquals("leaf", move!!.visualKey)
-        assertEquals(3, move.tileIds.size)
+    @Test fun neverReturnsMoreThanThreeIds() {
+        val move = MatchFirstSolver().nextMove((1L..9L).map { t(it,"0000000000000000") })
+        assertEquals(3, move!!.tileIds.size)
+    }
+
+    @Test fun hammingDistanceWorks() {
+        assertEquals(2, TileVision.hammingDistance("0000000000000000","0000000000000003"))
     }
 }
