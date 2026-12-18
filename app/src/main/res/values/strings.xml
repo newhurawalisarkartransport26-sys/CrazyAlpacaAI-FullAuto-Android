@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">Crazy Alpaca AI</string>
-    <string name="accessibility_service_description">Allows Crazy Alpaca AI to inspect game screen elements and perform user-approved gestures.</string>
-</resources>
