@@ -41,7 +41,7 @@ class GameSolverTest {
     }
 
     @Test fun refusesPairAlreadyInTrayWithoutThirdVisibleTile() {
-        val board = listOf(tile(1, "pea"), tile(2, "carrot"), tile(3, "leaf"))
+        val board = listOf(tile(1, "carrot"), tile(2, "leaf"), tile(3, "cake"))
         assertNull(GameSolver().findBestMove(board, listOf("pea", "pea")))
     }
 
