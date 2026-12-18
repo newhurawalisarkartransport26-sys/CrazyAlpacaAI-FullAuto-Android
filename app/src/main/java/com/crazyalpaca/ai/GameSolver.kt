@@ -69,6 +69,9 @@ class GameSolver {
         )
     }
 
+    /** Kept for the controller lifecycle; the strict planner is stateless. */
+    fun reset() = Unit
+
     private fun normalize(value: String): String =
         value.trim().lowercase().ifBlank { UNKNOWN_TYPE }
 
