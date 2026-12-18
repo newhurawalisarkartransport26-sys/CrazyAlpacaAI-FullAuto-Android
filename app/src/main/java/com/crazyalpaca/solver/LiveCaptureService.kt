@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.util.Log
 
 class LiveCaptureService : Service() {
     private var projection: MediaProjection? = null
@@ -24,6 +25,9 @@ class LiveCaptureService : Service() {
     private var reader: ImageReader? = null
     private var worker: HandlerThread? = null
     private var handler: Handler? = null
+    private val vision = TileVision()
+    private val solver = MatchFirstSolver()
+    private var lastScanAt = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
@@ -43,6 +47,10 @@ class LiveCaptureService : Service() {
         reader!!.setOnImageAvailableListener({ source ->
             val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
+                val now = android.os.SystemClock.elapsedRealtime()
+                // Scan at most twice per second to limit battery and CPU use.
+                if (now - lastScanAt < 500L) return@setOnImageAvailableListener
+                lastScanAt = now
                 val plane = image.planes[0]
                 val buffer = plane.buffer
                 val pixelStride = plane.pixelStride
@@ -52,10 +60,16 @@ class LiveCaptureService : Service() {
                 padded.copyPixelsFromBuffer(buffer)
                 val frame = Bitmap.createBitmap(padded, 0, 0, width, height)
                 padded.recycle()
-                // Safe by design: analysis is not permitted to tap until the vision
-                // classifier has been calibrated and returns a verified triple.
+
+                val detected = vision.scan(frame)
+                val move = solver.nextMove(detected.map { it.asObservation(width) })
+                Log.i(TAG, "Vision candidates=${detected.size}, confirmedTriple=${move != null}; auto-tap remains disabled pending device validation")
                 frame.recycle()
-            } finally { image.close() }
+            } catch (t: Throwable) {
+                Log.e(TAG, "Frame analysis failed; no tile action taken", t)
+            } finally {
+                image.close()
+            }
         }, handler)
         display = projection!!.createVirtualDisplay(
             "CrazyAlpacaCapture", width, height, metrics.densityDpi,
@@ -73,7 +87,7 @@ class LiveCaptureService : Service() {
     private fun notification(): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "alpaca_capture") else Notification.Builder(this)
         return builder.setContentTitle("Crazy Alpaca Solver")
-            .setContentText("Screen capture is active")
+            .setContentText("Live board scanning active; automatic taps locked")
             .setSmallIcon(android.R.drawable.ic_menu_view).build()
     }
     override fun onDestroy() {
@@ -86,6 +100,7 @@ class LiveCaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        private const val TAG = "CrazyAlpacaVision"
         const val EXTRA_RESULT = "result_code"
         const val EXTRA_DATA = "result_data"
     }

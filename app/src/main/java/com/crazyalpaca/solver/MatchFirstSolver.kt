@@ -1,10 +1,5 @@
 package com.crazyalpaca.solver
 
-/**
- * Conservative first-build policy: return exactly three tiles only when
- * three or more selectable tiles have the same confirmed visual identity.
- * Unknown identities and covered tiles are never eligible.
- */
 data class TileObservation(
     val id: Long,
     val visualKey: String?,
@@ -14,28 +9,33 @@ data class TileObservation(
 
 data class TripleMove(val visualKey: String, val tileIds: List<Long>)
 
+/** Conservative image-hash solver. It never emits one- or two-tile moves. */
 class MatchFirstSolver(
-    private val minimumConfidence: Float = 0.95f
+    private val minimumConfidence: Float = 0.95f,
+    private val maximumHashDistance: Int = 7
 ) {
-    init { require(minimumConfidence in 0f..1f) }
+    init {
+        require(minimumConfidence in 0f..1f)
+        require(maximumHashDistance in 0..64)
+    }
 
     fun nextMove(tiles: List<TileObservation>): TripleMove? {
         val eligible = tiles.filter {
-            it.selectable &&
-            !it.visualKey.isNullOrBlank() &&
-            it.confidence.isFinite() &&
-            it.confidence >= minimumConfidence
+            it.selectable && it.visualKey?.length == 16 &&
+                it.visualKey.all { ch -> ch.digitToIntOrNull(16) != null } &&
+                it.confidence.isFinite() && it.confidence >= minimumConfidence
         }
-        val group = eligible.groupBy { it.visualKey!! }
-            .entries
-            .filter { it.value.size >= 3 }
-            .sortedWith(
-                compareByDescending<Map.Entry<String, List<TileObservation>>> { it.value.size }
-                    .thenBy { it.key }
-            )
+        val clusters = ArrayList<MutableList<TileObservation>>()
+        for (tile in eligible) {
+            val cluster = clusters.firstOrNull { group ->
+                TileVision.hammingDistance(group.first().visualKey!!, tile.visualKey!!) <= maximumHashDistance
+            }
+            if (cluster == null) clusters.add(mutableListOf(tile)) else cluster.add(tile)
+        }
+        val winning = clusters.filter { it.size >= 3 }
+            .sortedWith(compareByDescending<MutableList<TileObservation>> { it.size }
+                .thenBy { it.first().visualKey })
             .firstOrNull() ?: return null
-
-        // Exactly three IDs, never a fourth tile and never a speculative move.
-        return TripleMove(group.key, group.value.take(3).map { it.id })
+        return TripleMove(winning.first().visualKey!!, winning.take(3).map { it.id })
     }
 }
