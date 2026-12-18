@@ -32,7 +32,7 @@ jobs:
         if: always()
         run: |
           if [ -d app/build/test-results ]; then
-            find app/build/test-results -type f -maxdepth 4 -print -exec cat {} ;
+            find app/build/test-results -maxdepth 4 -type f -print -exec cat {} +
           else
             echo "No test report directory was created."
           fi
