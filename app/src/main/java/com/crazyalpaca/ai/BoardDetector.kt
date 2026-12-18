@@ -258,6 +258,7 @@ class BoardDetector {
         for (sy in 0 until sampleHeight) {
             for (sx in 0 until sampleWidth) {
                 var faceVotes = 0
+                var purpleVotes = 0
                 for (dy in 0..1) {
                     for (dx in 0..1) {
                         val px = sx * 2 + dx
@@ -275,9 +276,12 @@ class BoardDetector {
                                 green >= blue * 0.60f) ||
                             (red > 205 && green > 198 && blue > 178)
                         ) faceVotes++
+                        val hsv = FloatArray(3)
+                        Color.colorToHSV(color, hsv)
+                        if (hsv[0] in 245f..315f && hsv[1] > 0.28f && hsv[2] > 0.28f) purpleVotes++
                     }
                 }
-                if (faceVotes >= 2) mask[sy * sampleWidth + sx] = 1
+                if (faceVotes >= 2 || purpleVotes >= 2) mask[sy * sampleWidth + sx] = 1
             }
         }
 
