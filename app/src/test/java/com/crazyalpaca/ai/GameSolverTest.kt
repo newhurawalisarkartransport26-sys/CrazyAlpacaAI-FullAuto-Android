@@ -6,53 +6,60 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class GameSolverTest {
-    private fun tile(id: Int, name: String, x: Float = 100f + id * 20f) =
-        GameSolver.Tile(id, name, 0, id, 0.99f, true, x, 400f)
+    private fun tile(id: Int, name: String, available: Boolean = true, confidence: Float = 0.99f) =
+        GameSolver.Tile(id, name, 0, id, confidence, available, 100f + id * 20f, 400f)
 
-    @Test fun completesExistingTrayPairBeforeAnyOtherTile() {
-        val board = listOf(tile(1, "cat"), tile(2, "dog"), tile(3, "dog"), tile(4, "bird"))
-        val move = GameSolver().findBestMove(board, listOf("cat"))
-        assertNotNull(move)
-        assertEquals("cat", move!!.tile.name)
-    }
-
-    @Test fun completesTripleAlreadyAvailableAndIgnoresUnrelatedPairs() {
-        val board = listOf(tile(1, "cat"), tile(2, "dog"), tile(3, "dog"))
-        val move = GameSolver().findBestMove(board, listOf("cat", "cat"))
-        assertNotNull(move)
-        assertEquals("cat", move!!.tile.name)
-    }
-
-    @Test fun choosesAnExistingPairBeforeStartingANewSingleton() {
-        val board = listOf(tile(1, "cat"), tile(2, "cat"), tile(3, "dog"), tile(4, "bird"))
+    @Test fun choosesOnlyAnAlreadyVisibleTriple() {
+        val board = listOf(tile(1, "pea"), tile(2, "pea"), tile(3, "pea"),
+            tile(4, "carrot"), tile(5, "leaf"))
         val move = GameSolver().findBestMove(board)
         assertNotNull(move)
-        assertEquals("cat", move!!.tile.name)
+        assertEquals("pea", move!!.tile.name)
     }
 
-    @Test fun refusesUnsafeMoveWithSixOccupiedTraySlots() {
-        val board = listOf(tile(1, "cat"), tile(2, "dog"), tile(3, "bird"))
+    @Test fun completesTrayPairUsingOneExposedTile() {
         val move = GameSolver().findBestMove(
-            board, listOf("a", "b", "c", "d", "e", "f")
+            listOf(tile(1, "pea"), tile(2, "carrot"), tile(3, "leaf")),
+            listOf("pea", "pea")
         )
-        assertNull(move)
+        assertNotNull(move)
+        assertEquals("pea", move!!.tile.name)
     }
 
-    @Test fun unknownTraySlotConsumesCapacityButNeverMatches() {
-        val board = listOf(tile(1, "cat"), tile(2, "cat"))
-        val move = GameSolver().findBestMove(board, listOf("__unknown_tray_0"))
-        assertNotNull(move)
-        assertEquals("cat", move!!.tile.name)
-        val full = GameSolver().findBestMove(
-            board, listOf("x", "y", "z", "p", "q", "r")
+    @Test fun completesTraySingleOnlyWhenTwoMatchingTilesAreExposed() {
+        val move = GameSolver().findBestMove(
+            listOf(tile(1, "pea"), tile(2, "pea"), tile(3, "carrot")),
+            listOf("pea")
         )
-        assertNull(full)
+        assertNotNull(move)
+        assertEquals("pea", move!!.tile.name)
     }
 
-    @Test fun diamondCompletesItsExistingTriple() {
-        val board = listOf(tile(1, "diamond"), tile(2, "apple"), tile(3, "apple"))
-        val move = GameSolver().findBestMove(board, listOf("diamond", "diamond"))
-        assertNotNull(move)
-        assertEquals("diamond", move!!.tile.name)
+    @Test fun refusesToStartPairOrSingleton() {
+        val board = listOf(tile(1, "pea"), tile(2, "pea"), tile(3, "carrot"), tile(4, "leaf"))
+        assertNull(GameSolver().findBestMove(board))
+    }
+
+    @Test fun refusesPairAlreadyInTrayWithoutThirdVisibleTile() {
+        val board = listOf(tile(1, "pea"), tile(2, "carrot"), tile(3, "leaf"))
+        assertNull(GameSolver().findBestMove(board, listOf("pea", "pea")))
+    }
+
+    @Test fun refusesAnyMoveThatWouldOverflowTrayBeforeCompletingTriple() {
+        val board = listOf(tile(1, "pea"), tile(2, "pea"), tile(3, "pea"))
+        assertNull(GameSolver().findBestMove(board, listOf("a", "b", "c", "d", "e")))
+    }
+
+    @Test fun ignoresCoveredAndLowConfidenceTiles() {
+        val board = listOf(tile(1, "pea", available = false), tile(2, "pea"),
+            tile(3, "pea", confidence = 0.40f), tile(4, "pea"))
+        assertNull(GameSolver().findBestMove(board))
+    }
+
+    @Test fun unknownTrayItemsOccupySlotsButNeverMatch() {
+        val board = listOf(tile(1, "pea"), tile(2, "pea"), tile(3, "pea"))
+        assertNull(GameSolver().findBestMove(
+            board, listOf("x", "y", "z", "p", "q")
+        ))
     }
 }
