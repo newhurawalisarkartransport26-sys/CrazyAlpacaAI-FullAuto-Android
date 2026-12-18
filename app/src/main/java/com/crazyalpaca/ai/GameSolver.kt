@@ -50,8 +50,16 @@ class GameSolver {
         if (candidates.isEmpty()) return null
 
         val preferred = normalize(orderTarget ?: "")
-        val chosenType = candidates.maxWithOrNull(
-            compareBy<Triple<String, Int, Int>> { it.second }
+
+        // Phase 1: clear complete triples that are all visible on the board.
+        // Never start a pair or singleton from another type while any such
+        // board triple remains. Only after this list is empty do we consider
+        // completing a triple with tiles already sitting in the tray.
+        val visibleTriples = candidates.filter { it.third >= 3 }
+        val pool = if (visibleTriples.isNotEmpty()) visibleTriples else candidates
+        val chosenType = pool.maxWithOrNull(
+            compareBy<Triple<String, Int, Int>> { if (it.third >= 3) 1 else 0 }
+                .thenBy { it.second }
                 .thenBy { it.third }
                 .thenBy { if (it.first == preferred) 1 else 0 }
                 .thenBy { if (it.first == DIAMOND_TYPE) 1 else 0 }
