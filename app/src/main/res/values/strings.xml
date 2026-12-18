@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Crazy Alpaca Solver</string>
+    <string name="accessibility_description">Allows Crazy Alpaca Solver to tap confirmed game tiles when automatic play is enabled.</string>
+</resources>
