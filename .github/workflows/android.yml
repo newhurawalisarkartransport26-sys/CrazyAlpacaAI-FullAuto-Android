@@ -27,11 +27,25 @@ jobs:
         with:
           gradle-version: "8.9"
       - name: Run Android unit tests
-        run: gradle testDebugUnitTest
+        run: gradle testDebugUnitTest --stacktrace
+      - name: Print unit test reports
+        if: always()
+        run: |
+          if [ -d app/build/test-results ]; then
+            find app/build/test-results -type f -maxdepth 4 -print -exec cat {} ;
+          else
+            echo "No test report directory was created."
+          fi
       - name: Build debug APK
+        if: always()
         run: gradle assembleDebug
-      - name: Upload V2 APK
+      - name: Upload build and test diagnostics
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Crazy-Alpaca-Solver-V2-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: Crazy-Alpaca-Solver-V2-Diagnostics
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/test-results/**/*.xml
+            app/build/reports/tests/testDebugUnitTest/**
+          if-no-files-found: warn
