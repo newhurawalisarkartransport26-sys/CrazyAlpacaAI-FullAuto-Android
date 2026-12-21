@@ -91,6 +91,20 @@ class GameScanner(private val controller: GameController, private val config: Ga
             return
         }
 
+        // Last-line safety gate: never execute a speculative search move.
+        // A move is tappable only when the currently recognized board + tray
+        // contain at least three tiles of that exact visual identity. This
+        // prevents the beam-search fallback from filling the seven-slot tray
+        // with unrelated singletons when recognition has not found a triple.
+        if (!MoveSafetyPolicy.shouldTap(move.expectedMatches, observedTray.size)) {
+            lastMoveId = null
+            lastMoveAtMs = 0L
+            listener?.onAutoMove(
+                "NO VERIFIED TRIPLE • ${move.tile.name} has ${move.expectedMatches}/3 • NO TAP • rescanning"
+            )
+            return
+        }
+
         // A tile at the same grid position may be replaced by a newly revealed
         // tile after a successful tap. Do not permanently lock that position.
         val now = SystemClock.elapsedRealtime()
