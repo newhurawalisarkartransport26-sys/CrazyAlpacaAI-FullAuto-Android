@@ -25,6 +25,8 @@ class GameScanner(private val controller: GameController, private val config: Ga
     private val trayMemory = mutableListOf<String>()
     @Volatile private var lastMoveId: Int? = null
     @Volatile private var lastMoveAtMs: Long = 0L
+    @Volatile private var lastUnverifiedMoveId: Int? = null
+    @Volatile private var lastUnverifiedStateKey: String? = null
     @Volatile private var moveInFlight = false
     private var lastPowerAtMs = 0L
     @Volatile private var speedLevel = 0
@@ -87,6 +89,19 @@ class GameScanner(private val controller: GameController, private val config: Ga
         trayMemory.clear()
         trayMemory.addAll(observedTray)
 
+        // If a previous gesture was not visually confirmed, never tap that
+        // same unchanged board state again. Wait until the live board or tray
+        // actually changes, rather than blindly repeating a possibly missed tap.
+        val observedStateKey = buildStateKey(tiles, observedTray)
+        if (lastUnverifiedMoveId != null) {
+            if (lastUnverifiedStateKey == observedStateKey) {
+                emitAutoMove("MOVE UNCONFIRMED • WAITING FOR BOARD CHANGE • NO RETAP")
+                return
+            }
+            lastUnverifiedMoveId = null
+            lastUnverifiedStateKey = null
+        }
+
         // Ask the solver before using recovery powers: a full tray can
         // still be saved by tapping an exposed tile that completes a triple.
         // If no immediate triple exists, the solver safely returns null.
@@ -139,7 +154,9 @@ class GameScanner(private val controller: GameController, private val config: Ga
                 // dispatchGesture only confirms Android sent a gesture. Confirm
                 // that the board/tray actually changed before updating tray state.
                 handler.postDelayed({
-                    verifyMoveOnFreshFrame(move, beforePatch, frameSequence, activeSession, 0)
+                    verifyMoveOnFreshFrame(
+                        move, beforePatch, frameSequence, activeSession, observedStateKey, 0
+                    )
                 }, tapConfirmDelayMs())
             } else {
                 handler.post {
@@ -167,6 +184,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         beforePatch: IntArray,
         beforeSequence: Long,
         activeSession: Long,
+        beforeStateKey: String,
         attempt: Int
     ) {
         if (sessionId != activeSession) return
@@ -176,10 +194,14 @@ class GameScanner(private val controller: GameController, private val config: Ga
             snapshot?.bitmap?.recycle()
             if (attempt < MAX_FRESH_FRAME_RETRIES) {
                 handler.postDelayed({
-                    verifyMoveOnFreshFrame(move, beforePatch, beforeSequence, activeSession, attempt + 1)
+                    verifyMoveOnFreshFrame(
+                        move, beforePatch, beforeSequence, activeSession, beforeStateKey, attempt + 1
+                    )
                 }, FRESH_FRAME_RETRY_DELAY_MS)
             } else {
-                emitAutoMove("WAITING FOR NEW FRAME • no repeat tap")
+                lastUnverifiedMoveId = move.tile.id
+                lastUnverifiedStateKey = beforeStateKey
+                emitAutoMove("MOVE UNCONFIRMED • WAITING FOR BOARD CHANGE • NO RETAP")
                 moveInFlight = false
             }
             return
@@ -191,11 +213,13 @@ class GameScanner(private val controller: GameController, private val config: Ga
             val afterPatch = captureVerificationPatch(afterFrame, move.tile.screenX, move.tile.screenY)
             val difference = verificationDifference(beforePatch, afterPatch)
             if (difference >= MIN_CONFIRMED_CHANGE) {
+                lastUnverifiedMoveId = null
+                lastUnverifiedStateKey = null
                 emitAutoMove("MOVE VERIFIED • ${move.tile.name} • visual change ${(difference * 100).toInt()}%")
             } else {
-                emitAutoMove("MOVE NOT VERIFIED • no visual change • rescanning, no blind repeat")
-                // Do not immediately retry an unconfirmed tap; allow the game and
-                // screen-capture pipeline time to settle first.
+                lastUnverifiedMoveId = move.tile.id
+                lastUnverifiedStateKey = beforeStateKey
+                emitAutoMove("MOVE UNCONFIRMED • WAITING FOR BOARD CHANGE • NO RETAP")
                 lastMoveAtMs = SystemClock.elapsedRealtime()
             }
         } finally {
@@ -260,6 +284,11 @@ class GameScanner(private val controller: GameController, private val config: Ga
         return values.toIntArray()
     }
 
+    private fun buildStateKey(tiles: List<GameSolver.Tile>, tray: List<String>): String {
+        val boardKey = tiles.sortedBy { it.id }.joinToString("|") { "${it.id}:${it.name}" }
+        return "$boardKey#${tray.joinToString(",")}"
+    }
+
     private fun verificationDifference(before: IntArray, after: IntArray): Float {
         if (before.isEmpty() || before.size != after.size) return 0f
         var changed = 0
@@ -321,6 +350,8 @@ class GameScanner(private val controller: GameController, private val config: Ga
         // in-game tray was empty, causing unsafe picks and eventual false pauses.
         lastMoveId = null
         lastMoveAtMs = 0L
+        lastUnverifiedMoveId = null
+        lastUnverifiedStateKey = null
         moveInFlight = false
         handler.post {
             if (!scanning || sessionId != newSession) return@post
