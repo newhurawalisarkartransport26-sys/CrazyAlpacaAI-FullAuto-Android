@@ -210,9 +210,20 @@ class BoardDetector {
                             r >= g * 0.78f && g >= b * 0.60f) ||
                         (r > 205 && g > 198 && b > 178)
                     ) facePixels++
-                    val hsv = FloatArray(3)
-                    Color.colorToHSV(color, hsv)
-                    if (hsv[0] in 245f..315f && hsv[1] > 0.30f && hsv[2] > 0.30f) purplePixels++
+                    // Compute only the purple-range predicate needed here.
+                    // Avoid allocating an HSV FloatArray for every sampled pixel.
+                    val maxChannel = maxOf(r, g, b)
+                    val minChannel = minOf(r, g, b)
+                    val delta = maxChannel - minChannel
+                    if (delta > 0 && maxChannel > 76) {
+                        val hue = when {
+                            maxChannel == r -> 60f * (((g - b).toFloat() / delta) % 6f)
+                            maxChannel == g -> 60f * (((b - r).toFloat() / delta) + 2f)
+                            else -> 60f * (((r - g).toFloat() / delta) + 4f)
+                        }.let { if (it < 0f) it + 360f else it }
+                        val saturation = delta.toFloat() / maxChannel
+                        if (hue in 245f..315f && saturation > 0.30f) purplePixels++
+                    }
                     total++
                     x += stepX
                 }
