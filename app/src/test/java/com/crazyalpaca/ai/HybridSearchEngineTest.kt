@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HybridSearchEngineTest {
+    // Assertions follow the combined board-plus-tray triple completion rule.
     private fun tile(id: Int, name: String, x: Float = 100f + id * 30f, available: Boolean = true) =
         GameSolver.Tile(
             id = id, name = name, row = id, column = 0,
