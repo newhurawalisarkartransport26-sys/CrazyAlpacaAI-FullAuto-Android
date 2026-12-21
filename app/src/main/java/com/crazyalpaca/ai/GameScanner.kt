@@ -409,7 +409,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
     fun getSpeedLabel(): String = when (speedLevel) {
         1 -> "FAST 2X"
         2 -> "TURBO 3X"
-        3 -> "ULTRA 10X"
+        3 -> "ULTRA 5X"
         else -> "NORMAL 1X"
     }
 
