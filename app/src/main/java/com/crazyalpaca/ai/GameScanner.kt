@@ -114,8 +114,8 @@ class GameScanner(private val controller: GameController, private val config: Ga
         lastMoveId = move.tile.id
         lastMoveAtMs = now
 
-        val beforeBoardCount = tiles.count { it.name.equals(move.tile.name, ignoreCase = true) }
-        val beforeTray = trayMemory.toList()
+        // Compact visual proof avoids a second expensive full-board recognition pass.
+        val beforePatch = captureVerificationPatch(frame, move.tile.screenX, move.tile.screenY)
         listener?.onAutoMove(
             "TAPPING ${move.tile.name} • confidence ${(move.tile.confidence * 100).toInt()}%"
         )
@@ -125,7 +125,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
                 // dispatchGesture only confirms Android sent a gesture. Confirm
                 // that the board/tray actually changed before updating tray state.
                 handler.postDelayed({
-                    verifyMoveOnFreshFrame(move, beforeBoardCount, beforeTray, frameSequence, 0)
+                    verifyMoveOnFreshFrame(move, beforePatch, frameSequence, 0)
                 }, tapConfirmDelayMs())
             } else {
                 moveInFlight = false
@@ -146,54 +146,32 @@ class GameScanner(private val controller: GameController, private val config: Ga
      */
     private fun verifyMoveOnFreshFrame(
         move: GameSolver.Move,
-        beforeBoardCount: Int,
-        beforeTray: List<String>,
+        beforePatch: IntArray,
         beforeSequence: Long,
         attempt: Int
     ) {
-        if (!scanning || !autoPlay) {
-            moveInFlight = false
-            return
-        }
+        if (!scanning || !autoPlay) { moveInFlight = false; return }
         val snapshot = controller.captureCurrentFrame()
         if (snapshot == null || snapshot.sequence <= beforeSequence) {
             snapshot?.bitmap?.recycle()
             if (attempt < MAX_FRESH_FRAME_RETRIES) {
-                handler.postDelayed({
-                    verifyMoveOnFreshFrame(
-                        move, beforeBoardCount, beforeTray, beforeSequence, attempt + 1
-                    )
-                }, FRESH_FRAME_RETRY_DELAY_MS)
+                handler.postDelayed({ verifyMoveOnFreshFrame(move, beforePatch, beforeSequence, attempt + 1) }, FRESH_FRAME_RETRY_DELAY_MS)
             } else {
                 listener?.onAutoMove("WAITING FOR NEW FRAME • no repeat tap")
                 moveInFlight = false
-                lastMoveAtMs = SystemClock.elapsedRealtime() - SAME_CELL_COOLDOWN_MS
             }
             return
         }
-
         val afterFrame = snapshot.bitmap
         try {
-            val afterTiles = controller.analyzeBoard(afterFrame, config)
-            val afterTray = controller.readTray(afterFrame)
-            val afterBoardCount = afterTiles.count {
-                it.name.equals(move.tile.name, ignoreCase = true)
-            }
-            val boardChanged = afterBoardCount < beforeBoardCount
-            val trayChanged = afterTray != null && afterTray != beforeTray
-            if (boardChanged || trayChanged) {
-                if (afterTray != null) {
-                    trayMemory.clear()
-                    trayMemory.addAll(afterTray)
-                }
-                listener?.onAutoMove(
-                    "MOVE VERIFIED • ${move.tile.name} • board $beforeBoardCount→$afterBoardCount • tray " +
-                        (afterTray?.size?.toString() ?: "unreadable") + "/${config.trayCapacity}"
-                )
+            // Verify only the tapped tile area and rack. The next normal cycle
+            // still performs complete board/tray recognition before another tap.
+            val afterPatch = captureVerificationPatch(afterFrame, move.tile.screenX, move.tile.screenY)
+            val difference = verificationDifference(beforePatch, afterPatch)
+            if (difference >= MIN_CONFIRMED_CHANGE) {
+                listener?.onAutoMove("MOVE VERIFIED • ${move.tile.name} • visual change ${(difference * 100).toInt()}%")
             } else {
-                listener?.onAutoMove(
-                    "MOVE NOT VERIFIED • board/tray unchanged • rescanning, no blind repeat"
-                )
+                listener?.onAutoMove("MOVE NOT VERIFIED • no visual change • rescanning, no blind repeat")
                 lastMoveAtMs = SystemClock.elapsedRealtime() - SAME_CELL_COOLDOWN_MS
             }
         } finally {
@@ -342,16 +320,16 @@ class GameScanner(private val controller: GameController, private val config: Ga
     }
 
     private fun tapConfirmDelayMs(): Long = when (speedLevel) {
-        1 -> 170L
-        2 -> 130L
-        3 -> 90L
+        1 -> 110L
+        2 -> 75L
+        3 -> 50L
         else -> TAP_CONFIRM_DELAY_MS
     }
 
     private fun sameCellCooldownMs(): Long = when (speedLevel) {
-        1 -> 260L
-        2 -> 180L
-        3 -> 100L
+        1 -> 180L
+        2 -> 110L
+        3 -> 65L
         else -> SAME_CELL_COOLDOWN_MS
     }
 
@@ -359,7 +337,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         // Gives the game time to animate a tap while allowing newly revealed
         // tiles in the same grid cell to be selected on later scans.
         private const val SAME_CELL_COOLDOWN_MS = 450L
-        private const val TAP_CONFIRM_DELAY_MS = 220L
+        private const val TAP_CONFIRM_DELAY_MS = 140L
         private const val PIXEL_CHANGE_THRESHOLD = 70
         private const val MIN_CONFIRMED_CHANGE = 0.006f
         private const val POWER_COOLDOWN_MS = 3500L
