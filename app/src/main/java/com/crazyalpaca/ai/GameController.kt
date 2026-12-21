@@ -13,7 +13,11 @@ class GameController {
     private val powerUpManager = PowerUpManager()
 
     fun start() = autoPlayer.start()
-    fun stop() { autoPlayer.stop(); gameSolver.reset() }
+    fun stop() {
+        autoPlayer.stop()
+        gameSolver.reset()
+        hybridSearch.reset()
+    }
     fun isRunning(): Boolean = autoPlayer.isRunning()
     fun captureCurrentScreen(): Bitmap? = if (isRunning()) ScreenCaptureService.getLatestFrame() else null
 
