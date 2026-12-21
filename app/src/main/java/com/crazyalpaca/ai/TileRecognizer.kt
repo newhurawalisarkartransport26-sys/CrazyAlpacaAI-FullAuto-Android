@@ -204,6 +204,11 @@ class TileRecognizer {
         return (shapeSimilarity * 0.48f + saturationSimilarity * 0.16f +
             hueSimilarity * 0.36f).coerceIn(0f, 1f)
     }
+    /** Independent pairwise artwork check used before an automatic triple is trusted. */
+    fun areVisuallySame(first: Bitmap, second: Bitmap, threshold: Float = TRIPLE_PROOF_THRESHOLD): Boolean {
+        return similarity(extractFeature(first), extractFeature(second)) >= threshold
+    }
+
     fun clearClusters() = clusters.clear()
     fun clusterCount(): Int = clusters.size
 
@@ -219,6 +224,7 @@ class TileRecognizer {
         // is naturally lower, so use a calibrated lower threshold while retaining
         // a best-vs-second margin to avoid blindly assigning ambiguous icons.
         const val TRAY_MATCH_THRESHOLD = 0.72f
+        const val TRIPLE_PROOF_THRESHOLD = 0.88f
         private const val TRAY_MATCH_MARGIN = 0.04f
         private const val MIN_TILE_FACE_RATIO = 0.07f
         private const val MIN_COVERED_FACE_RATIO = 0.12f
