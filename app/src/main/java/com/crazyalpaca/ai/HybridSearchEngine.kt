@@ -23,6 +23,13 @@ class HybridSearchEngine(
     // from 3 -> 2 -> 1 while the matching tray count rises from 0 -> 1 -> 2.
     private var activeVisibleTriple: String? = null
     private var previousActiveRackCount: Int = 0
+
+    /** Clear sticky triple state when a run is stopped or the game is restarted. */
+    fun reset() {
+        activeVisibleTriple = null
+        previousActiveRackCount = 0
+    }
+
     private data class State(
         val remaining: IntArray,
         val rack: IntArray,
