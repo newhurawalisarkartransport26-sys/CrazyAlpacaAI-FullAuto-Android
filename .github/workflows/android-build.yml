@@ -7,6 +7,7 @@ on:
       - recognition-engine-v1
       - triple-only-safety-v3
       - verified-triple-only-v4
+      - triple-proof-v5
   pull_request:
     branches:
       - main
