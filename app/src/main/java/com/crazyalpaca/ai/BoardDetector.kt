@@ -336,9 +336,13 @@ class BoardDetector {
             val maxDimension = (130f * scale).roundToInt()
             val minArea = (500f * scale * scale).roundToInt()
 
+            val componentBoundsArea = (maxX - minX + 1) * (maxY - minY + 1)
             if (tail < minArea ||
                 faceWidth < minDimension || faceHeight < minDimension ||
-                faceWidth > maxDimension || faceHeight > maxDimension
+                faceWidth > maxDimension || faceHeight > maxDimension ||
+                !VisibleFacePolicy.isPlausible(
+                    faceWidth, faceHeight, tail, componentBoundsArea
+                )
             ) continue
 
             val face = Bitmap.createBitmap(
