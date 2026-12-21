@@ -32,6 +32,21 @@ class GameController {
             // No hand-labelled object names are required for matching triples.
             val matches = tileRecognizer.recognizeBatch(cells.map { it.image })
 
+            // A classifier label alone is NOT proof of a triple. Independently
+            // compare every pair of crops within each proposed identity group.
+            // Only a group of three mutually similar pictures can start a set.
+            val verifiedNames = matches.indices.mapNotNull { i ->
+                val name = matches[i]?.name ?: return@mapNotNull null
+                val peers = matches.indices.filter { j -> matches[j]?.name == name }
+                if (peers.size < 3) return@mapNotNull null
+                val pairwiseVerified = peers.all { a ->
+                    peers.all { b ->
+                        a == b || tileRecognizer.areVisuallySame(cells[a].image, cells[b].image)
+                    }
+                }
+                if (pairwiseVerified) name else null
+            }.toSet()
+
             cells.mapIndexedNotNull { index, cell ->
                 val match = matches[index] ?: return@mapIndexedNotNull null
                 val stableId = cell.bounds.centerY() * 4096 + cell.bounds.centerX()
@@ -43,7 +58,8 @@ class GameController {
                     match.confidence,
                     true,
                     cell.bounds.exactCenterX(),
-                    cell.bounds.exactCenterY()
+                    cell.bounds.exactCenterY(),
+                    match.name in verifiedNames
                 )
             }
         } finally {
