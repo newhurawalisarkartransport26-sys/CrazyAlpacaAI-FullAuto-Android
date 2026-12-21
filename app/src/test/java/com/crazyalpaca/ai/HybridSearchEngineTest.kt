@@ -13,13 +13,13 @@ class HybridSearchEngineTest {
         )
 
     @Test
-    fun refusesTrayPairUnlessThreeBoardPicturesAreIndependentlyVerified() {
+    fun completesTrayPairWithOneMatchingBoardTile() {
         val engine = HybridSearchEngine()
         val move = engine.findBestMove(
             listOf(tile(1, "diamond"), tile(2, "pea"), tile(3, "leaf")),
             listOf("diamond", "diamond")
         )
-        assertNull(move)
+        assertEquals("diamond", move?.tile?.name)
     }
 
     @Test
@@ -65,24 +65,24 @@ class HybridSearchEngineTest {
 
 
     @Test
-    fun visibleBoardTripleBeatsTrayPair() {
+    fun completesTrayPairBeforeStartingAnotherBoardTriple() {
         val engine = HybridSearchEngine()
         val board = listOf(
             tile(1, "leaf"), tile(2, "leaf"), tile(3, "leaf"),
             tile(4, "diamond"), tile(5, "carrot")
         )
         val move = engine.findBestMove(board, listOf("diamond", "diamond"))
-        assertEquals("leaf", move?.tile?.name)
+        assertEquals("diamond", move?.tile?.name)
     }
 
     @Test
-    fun visibleBoardTripleBeatsTrayCompletedTriple() {
+    fun waitsForTrayCompletedTripleToClearBeforeAnotherMove() {
         val engine = HybridSearchEngine()
         val board = listOf(
             tile(1, "pea"), tile(2, "pea"), tile(3, "pea"), tile(4, "cake")
         )
         val move = engine.findBestMove(board, listOf("diamond", "diamond", "diamond"))
-        assertEquals("pea", move?.tile?.name)
+        assertNull(move)
     }
 
     @Test
