@@ -20,6 +20,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
     private val mainHandler = Handler(Looper.getMainLooper())
     @Volatile private var scanning = false
     @Volatile private var autoPlay = false
+    @Volatile private var sessionId = 0L
     @Volatile private var listener: ScanListener? = null
     private val trayMemory = mutableListOf<String>()
     @Volatile private var lastMoveId: Int? = null
@@ -33,6 +34,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
 
     private val scanRunnable = object : Runnable {
         override fun run() {
+            val activeSession = sessionId
             if (!scanning) return
             try {
                 val snapshot = controller.captureCurrentFrame()
@@ -40,7 +42,9 @@ class GameScanner(private val controller: GameController, private val config: Ga
                     val frame = snapshot.bitmap
                     try {
                         emitScreenCaptured(frame.width, frame.height)
-                        if (autoPlay) processAutoMove(frame, snapshot.sequence)
+                        if (autoPlay && sessionId == activeSession) {
+                            processAutoMove(frame, snapshot.sequence, activeSession)
+                        }
                     } finally {
                         // Every snapshot owns a bitmap copy; release it after scanning.
                         if (!frame.isRecycled) frame.recycle()
@@ -51,12 +55,14 @@ class GameScanner(private val controller: GameController, private val config: Ga
             } catch (e: Exception) {
                 emitScanError("Scan error: " + (e.message ?: e.javaClass.simpleName))
             }
-            if (scanning) handler.postDelayed(this, currentScanIntervalMs)
+            if (scanning && sessionId == activeSession) {
+                handler.postDelayed(this, currentScanIntervalMs)
+            }
         }
     }
 
-    private fun processAutoMove(frame: Bitmap, frameSequence: Long) {
-        if (moveInFlight) return
+    private fun processAutoMove(frame: Bitmap, frameSequence: Long, activeSession: Long) {
+        if (moveInFlight || !isCurrentSession(activeSession)) return
         if (AlpacaAccessibilityService.instance == null) {
             emitAutoMove("AUTO PAUSED • enable Accessibility")
             return
@@ -120,7 +126,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         lastMoveAtMs = now
 
         // Honour STOP even if the user pressed it while this frame was being analysed.
-        if (!scanning || !autoPlay) return
+        if (!isCurrentSession(activeSession)) return
 
         // Compact visual proof avoids a second expensive full-board recognition pass.
         val beforePatch = captureVerificationPatch(frame, move.tile.screenX, move.tile.screenY)
@@ -133,12 +139,14 @@ class GameScanner(private val controller: GameController, private val config: Ga
                 // dispatchGesture only confirms Android sent a gesture. Confirm
                 // that the board/tray actually changed before updating tray state.
                 handler.postDelayed({
-                    verifyMoveOnFreshFrame(move, beforePatch, frameSequence, 0)
+                    verifyMoveOnFreshFrame(move, beforePatch, frameSequence, activeSession, 0)
                 }, tapConfirmDelayMs())
             } else {
                 handler.post {
+                    if (sessionId != activeSession) return@post
                     scanning = false
                     autoPlay = false
+                    sessionId++
                     handler.removeCallbacks(scanRunnable)
                     moveInFlight = false
                     controller.stop()
@@ -158,14 +166,18 @@ class GameScanner(private val controller: GameController, private val config: Ga
         move: GameSolver.Move,
         beforePatch: IntArray,
         beforeSequence: Long,
+        activeSession: Long,
         attempt: Int
     ) {
+        if (sessionId != activeSession) return
         if (!scanning || !autoPlay) { moveInFlight = false; return }
         val snapshot = controller.captureCurrentFrame()
         if (snapshot == null || snapshot.sequence <= beforeSequence) {
             snapshot?.bitmap?.recycle()
             if (attempt < MAX_FRESH_FRAME_RETRIES) {
-                handler.postDelayed({ verifyMoveOnFreshFrame(move, beforePatch, beforeSequence, attempt + 1) }, FRESH_FRAME_RETRY_DELAY_MS)
+                handler.postDelayed({
+                    verifyMoveOnFreshFrame(move, beforePatch, beforeSequence, activeSession, attempt + 1)
+                }, FRESH_FRAME_RETRY_DELAY_MS)
             } else {
                 emitAutoMove("WAITING FOR NEW FRAME • no repeat tap")
                 moveInFlight = false
@@ -264,6 +276,9 @@ class GameScanner(private val controller: GameController, private val config: Ga
 
     fun setListener(scanListener: ScanListener) { listener = scanListener }
 
+    private fun isCurrentSession(session: Long): Boolean =
+        scanning && autoPlay && sessionId == session
+
     private fun emitScreenCaptured(width: Int, height: Int) {
         val now = SystemClock.elapsedRealtime()
         if (now - lastScreenReportAtMs < 1_000L) return
@@ -297,6 +312,8 @@ class GameScanner(private val controller: GameController, private val config: Ga
             )
             return
         }
+        val newSession = sessionId + 1
+        sessionId = newSession
         scanning = true
         autoPlay = auto
         // Preserve the observed tray history when the user pauses and resumes.
@@ -306,7 +323,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         lastMoveAtMs = 0L
         moveInFlight = false
         handler.post {
-            if (!scanning) return@post
+            if (!scanning || sessionId != newSession) return@post
             controller.start()
             emitAutoMove(if (auto) "FULL AUTO STARTED" else "SCAN ONLY STARTED")
             handler.post(scanRunnable)
@@ -314,9 +331,12 @@ class GameScanner(private val controller: GameController, private val config: Ga
     }
 
     fun stop() {
+        sessionId++
         scanning = false
         autoPlay = false
         moveInFlight = false
+        // Disable gesture dispatch immediately, even if a frame is being analysed.
+        controller.getAutoPlayer().stop()
         handler.removeCallbacks(scanRunnable)
         handler.post {
             moveInFlight = false
