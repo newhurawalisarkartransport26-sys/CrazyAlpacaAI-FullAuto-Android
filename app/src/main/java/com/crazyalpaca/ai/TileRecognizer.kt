@@ -29,8 +29,8 @@ class TileRecognizer {
     // overall colours. No item catalogue or hand-written object names are used.
     fun extractFeature(bitmap: Bitmap): TileFeature {
         require(bitmap.width > 0 && bitmap.height > 0)
-        val gray = FloatArray(256) // 16 x 16 normalized luminance map
-        val sat = FloatArray(64)   // 8 x 8 local saturation
+        val gray = FloatArray(256)
+        val sat = FloatArray(64)
         val hueCos = FloatArray(64)
         val hueSin = FloatArray(64)
         val hueWeight = FloatArray(64)
@@ -38,28 +38,39 @@ class TileRecognizer {
         val insetY = (bitmap.height * 0.15f).toInt()
         val sampleW = (bitmap.width - insetX * 2).coerceAtLeast(1)
         val sampleH = (bitmap.height - insetY * 2).coerceAtLeast(1)
-        val grid = 32
-        for (row in 0 until grid) for (col in 0 until grid) {
-            val x = (insetX + (col + 0.5f) * sampleW / grid).toInt().coerceIn(0, bitmap.width - 1)
-            val y = (insetY + (row + 0.5f) * sampleH / grid).toInt().coerceIn(0, bitmap.height - 1)
-            val pixel = bitmap.getPixel(x, y)
+        // One bitmap read and a 16x16 sample grid: the old 32x32 loop
+        // allocated an HSV array and evaluated two trig functions per sample.
+        // The descriptor keeps the same 16x16 + 8x8 + 8x8 + 8x8 layout.
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        for (row in 0 until 16) for (col in 0 until 16) {
+            val x = (insetX + (col + 0.5f) * sampleW / 16).toInt().coerceIn(0, bitmap.width - 1)
+            val y = (insetY + (row + 0.5f) * sampleH / 16).toInt().coerceIn(0, bitmap.height - 1)
+            val pixel = pixels[y * bitmap.width + x]
             val r = Color.red(pixel) / 255f
             val g = Color.green(pixel) / 255f
-            val b = Color.blue(pixel) / 255f
-            val hsv = FloatArray(3)
-            Color.colorToHSV(pixel, hsv)
-            val grayIndex = (row / 2) * 16 + (col / 2)
-            gray[grayIndex] += 0.299f * r + 0.587f * g + 0.114f * b
-            val cell = (row / 4) * 8 + (col / 4)
-            sat[cell] += hsv[1]
-            val angle = Math.toRadians(hsv[0].toDouble())
-            hueCos[cell] += kotlin.math.cos(angle).toFloat() * hsv[1]
-            hueSin[cell] += kotlin.math.sin(angle).toFloat() * hsv[1]
-            hueWeight[cell] += hsv[1]
+            val bl = Color.blue(pixel) / 255f
+            val max = maxOf(r, g, bl)
+            val min = minOf(r, g, bl)
+            val delta = max - min
+            gray[row * 16 + col] = 0.299f * r + 0.587f * g + 0.114f * bl
+            val cell = (row / 2) * 8 + (col / 2)
+            val saturation = if (max <= 0.0001f) 0f else delta / max
+            sat[cell] += saturation
+            if (delta > 0.0001f) {
+                val hue = when {
+                    max == r -> 60f * (((g - bl) / delta) % 6f)
+                    max == g -> 60f * (((bl - r) / delta) + 2f)
+                    else -> 60f * (((r - g) / delta) + 4f)
+                }
+                val hueIndex = ((hue + 360f) % 360f).toInt().coerceIn(0, 359)
+                hueCos[cell] += HUE_COS[hueIndex] * saturation
+                hueSin[cell] += HUE_SIN[hueIndex] * saturation
+                hueWeight[cell] += saturation
+            }
         }
-        for (i in gray.indices) gray[i] /= 4f
         for (i in sat.indices) {
-            sat[i] /= 16f
+            sat[i] *= 0.25f
             if (hueWeight[i] > 0.0001f) {
                 hueCos[i] /= hueWeight[i]
                 hueSin[i] /= hueWeight[i]
@@ -67,20 +78,29 @@ class TileRecognizer {
         }
         return TileFeature(gray + sat + hueCos + hueSin)
     }
-
     // Match a tray crop only against identities already learned from the
     // board. Do not create new clusters from tray crops: their borders and
     // tray background would otherwise poison the board's visual prototypes.
     fun recognizeKnown(bitmap: Bitmap, threshold: Float = TRAY_MATCH_THRESHOLD): RecognitionResult? {
         if (clusters.isEmpty()) return null
         val feature = extractFeature(bitmap)
-        val ranked = clusters.map {
-            RecognitionResult(it.name, similarity(feature, it.feature))
-        }.sortedByDescending { it.confidence }
-        val best = ranked.firstOrNull() ?: return null
-        val second = ranked.getOrNull(1)
+        var bestName: String? = null
+        var bestScore = Float.NEGATIVE_INFINITY
+        var secondScore = Float.NEGATIVE_INFINITY
+        for (cluster in clusters) {
+            val score = similarity(feature, cluster.feature)
+            if (score > bestScore) {
+                secondScore = bestScore
+                bestScore = score
+                bestName = cluster.name
+            } else if (score > secondScore) {
+                secondScore = score
+            }
+        }
+        val best = bestName?.let { RecognitionResult(it, bestScore) } ?: return null
+        val hasSecond = secondScore > Float.NEGATIVE_INFINITY
         if (best.confidence < threshold) return null
-        if (second != null && best.confidence - second.confidence < TRAY_MATCH_MARGIN) return null
+        if (hasSecond && best.confidence - secondScore < TRAY_MATCH_MARGIN) return null
         return best
     }
 
@@ -134,17 +154,26 @@ class TileRecognizer {
         return bitmaps.mapIndexed { index, bitmap ->
             if (!present[index]) return@mapIndexed null
             val feature = extractFeature(bitmap)
-            val ranked = clusters.map {
-                RecognitionResult(it.name, similarity(feature, it.feature))
-            }.sortedByDescending { it.confidence }
-
-            val best = ranked.firstOrNull()
-            val second = ranked.getOrNull(1)
+            var bestName: String? = null
+            var bestScore = Float.NEGATIVE_INFINITY
+            var secondScore = Float.NEGATIVE_INFINITY
+            for (cluster in clusters) {
+                val score = similarity(feature, cluster.feature)
+                if (score > bestScore) {
+                    secondScore = bestScore
+                    bestScore = score
+                    bestName = cluster.name
+                } else if (score > secondScore) {
+                    secondScore = score
+                }
+            }
+            val best = bestName?.let { RecognitionResult(it, bestScore) }
+            val hasSecond = secondScore > Float.NEGATIVE_INFINITY
             val name: String
             val confidence: Float
 
             if (best != null && best.confidence >= threshold &&
-                (second == null || best.confidence - second.confidence >= MIN_CLUSTER_MARGIN)
+                (!hasSecond || best.confidence - secondScore >= MIN_CLUSTER_MARGIN)
             ) {
                 val cluster = clusters.first { it.name == best.name }
                 // Only let very strong matches update a prototype. A merely
@@ -228,5 +257,7 @@ class TileRecognizer {
         private const val TRAY_MATCH_MARGIN = 0.04f
         private const val MIN_TILE_FACE_RATIO = 0.07f
         private const val MIN_COVERED_FACE_RATIO = 0.12f
+        private val HUE_COS = FloatArray(360) { kotlin.math.cos(Math.toRadians(it.toDouble())).toFloat() }
+        private val HUE_SIN = FloatArray(360) { kotlin.math.sin(Math.toRadians(it.toDouble())).toFloat() }
     }
 }
