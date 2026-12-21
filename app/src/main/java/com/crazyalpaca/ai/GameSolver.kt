@@ -13,7 +13,8 @@ class GameSolver {
     data class Tile(
         val id: Int, val name: String, val row: Int, val column: Int,
         val confidence: Float, val available: Boolean = true,
-        val screenX: Float = Float.NaN, val screenY: Float = Float.NaN
+        val screenX: Float = Float.NaN, val screenY: Float = Float.NaN,
+        val tripleVerified: Boolean = false
     )
     data class Move(val tile: Tile, val expectedMatches: Int, val score: Float)
 
