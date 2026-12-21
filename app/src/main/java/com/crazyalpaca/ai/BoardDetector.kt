@@ -7,6 +7,11 @@ import android.graphics.Rect
 import kotlin.math.roundToInt
 
 class BoardDetector {
+    // Reuse large scan buffers between frames to avoid allocating several MB
+    // of pixel, mask and flood-fill arrays on every live recognition pass.
+    private var pixelBuffer = IntArray(0)
+    private var maskBuffer = ByteArray(0)
+    private var queueBuffer = IntArray(0)
 
     data class BoardCell(
         val row: Int,
@@ -259,13 +264,18 @@ class BoardDetector {
         val regionHeight = bottom - top
         if (regionWidth < 100 || regionHeight < 100) return emptyList()
 
-        val pixels = IntArray(regionWidth * regionHeight)
+        val pixelCount = regionWidth * regionHeight
+        if (pixelBuffer.size < pixelCount) pixelBuffer = IntArray(pixelCount)
+        val pixels = pixelBuffer
         screenshot.getPixels(pixels, 0, regionWidth, left, top, regionWidth, regionHeight)
 
         // Half-resolution connected components keep this fast enough for live scanning.
         val sampleWidth = (regionWidth + 1) / 2
         val sampleHeight = (regionHeight + 1) / 2
-        val mask = ByteArray(sampleWidth * sampleHeight)
+        val maskSize = sampleWidth * sampleHeight
+        if (maskBuffer.size < maskSize) maskBuffer = ByteArray(maskSize)
+        val mask = maskBuffer
+        mask.fill(0, 0, maskSize)
         for (sy in 0 until sampleHeight) {
             for (sx in 0 until sampleWidth) {
                 var faceVotes = 0
@@ -294,11 +304,12 @@ class BoardDetector {
             }
         }
 
-        val queue = IntArray(mask.size)
+        if (queueBuffer.size < maskSize) queueBuffer = IntArray(maskSize)
+        val queue = queueBuffer
         val detected = mutableListOf<BoardCell>()
         var componentId = 0
 
-        for (start in mask.indices) {
+        for (start in 0 until maskSize) {
             if (mask[start].toInt() == 0) continue
             var head = 0
             var tail = 0
