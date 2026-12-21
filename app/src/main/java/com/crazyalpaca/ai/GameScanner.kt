@@ -9,19 +9,22 @@ import kotlin.math.abs
 
 class GameScanner(private val controller: GameController, private val config: GameConfig) {
     interface ScanListener {
-        fun onScreenCaptured(bitmap: Bitmap)
+        fun onScreenCaptured(width: Int, height: Int)
         fun onScanError(message: String)
         fun onAutoMove(message: String) {}
     }
 
-    private val handler = Handler(Looper.getMainLooper())
-    private var scanning = false
-    private var autoPlay = false
-    private var listener: ScanListener? = null
+    // Keep image analysis and search off Android's UI thread.
+    private val workerThread = android.os.HandlerThread("CrazyAlpacaVision").apply { start() }
+    private val handler = Handler(workerThread.looper)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var scanning = false
+    @Volatile private var autoPlay = false
+    @Volatile private var listener: ScanListener? = null
     private val trayMemory = mutableListOf<String>()
     private var lastMoveId: Int? = null
     private var lastMoveAtMs: Long = 0L
-    private var moveInFlight = false
+    @Volatile private var moveInFlight = false
     private var lastPowerAtMs = 0L
     private var speedLevel = 0
     private var currentScanIntervalMs = config.scanIntervalMs
@@ -34,17 +37,17 @@ class GameScanner(private val controller: GameController, private val config: Ga
                 if (snapshot != null) {
                     val frame = snapshot.bitmap
                     try {
-                        listener?.onScreenCaptured(frame)
+                        emitScreenCaptured(frame.width, frame.height)
                         if (autoPlay) processAutoMove(frame, snapshot.sequence)
                     } finally {
                         // Every snapshot owns a bitmap copy; release it after scanning.
                         if (!frame.isRecycled) frame.recycle()
                     }
                 } else {
-                    listener?.onScanError("Screen capture unavailable")
+                    emitScanError("Screen capture unavailable")
                 }
             } catch (e: Exception) {
-                listener?.onScanError("Scan error: " + (e.message ?: e.javaClass.simpleName))
+                emitScanError("Scan error: " + (e.message ?: e.javaClass.simpleName))
             }
             if (scanning) handler.postDelayed(this, currentScanIntervalMs)
         }
@@ -53,14 +56,14 @@ class GameScanner(private val controller: GameController, private val config: Ga
     private fun processAutoMove(frame: Bitmap, frameSequence: Long) {
         if (moveInFlight) return
         if (AlpacaAccessibilityService.instance == null) {
-            listener?.onAutoMove("AUTO PAUSED • enable Accessibility")
+            emitAutoMove("AUTO PAUSED • enable Accessibility")
             return
         }
         val tiles = controller.analyzeBoard(frame, config)
         if (tiles.isEmpty()) {
             // Never fire a power-up or guess a tap when the board detector
             // cannot confidently locate even one exposed tile.
-            listener?.onAutoMove("NO BOARD TILES DETECTED • NO TAP • rescanning")
+            emitAutoMove("NO BOARD TILES DETECTED • NO TAP • rescanning")
             return
         }
 
@@ -70,7 +73,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         if (observedTray == null) {
             // Do not guess from tap history when the live tray cannot be read.
             // A wrong tray count can silently fill all seven slots.
-            listener?.onAutoMove("TRAY UNREADABLE • NO TAP • rechecking")
+            emitAutoMove("TRAY UNREADABLE • NO TAP • rechecking")
             return
         }
         trayMemory.clear()
@@ -87,7 +90,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
             // verified set of three exposed matching tiles.
             lastMoveId = null
             lastMoveAtMs = 0L
-            listener?.onAutoMove("WAITING FOR VISIBLE TRIPLE • NO TAP • rescanning")
+            emitAutoMove("WAITING FOR VISIBLE TRIPLE • NO TAP • rescanning")
             return
         }
 
@@ -99,7 +102,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         if (!MoveSafetyPolicy.shouldTap(move, observedTray.size)) {
             lastMoveId = null
             lastMoveAtMs = 0L
-            listener?.onAutoMove(
+            emitAutoMove(
                 "NO VERIFIED TRIPLE • ${move.tile.name} has ${move.expectedMatches}/3 • NO TAP • rescanning"
             )
             return
@@ -116,7 +119,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
 
         // Compact visual proof avoids a second expensive full-board recognition pass.
         val beforePatch = captureVerificationPatch(frame, move.tile.screenX, move.tile.screenY)
-        listener?.onAutoMove(
+        emitAutoMove(
             "TAPPING ${move.tile.name} • confidence ${(move.tile.confidence * 100).toInt()}%"
         )
         moveInFlight = true
@@ -128,12 +131,14 @@ class GameScanner(private val controller: GameController, private val config: Ga
                     verifyMoveOnFreshFrame(move, beforePatch, frameSequence, 0)
                 }, tapConfirmDelayMs())
             } else {
-                moveInFlight = false
-                // A rejected/cancelled gesture invalidates the current automation
-                // session. Stop rather than retrying against stale coordinates.
-                stop()
-                listener?.onAutoMove("AUTO STOPPED • TAP FAILED • check Accessibility")
-
+                handler.post {
+                    scanning = false
+                    autoPlay = false
+                    handler.removeCallbacks(scanRunnable)
+                    moveInFlight = false
+                    controller.stop()
+                    emitAutoMove("AUTO STOPPED • TAP FAILED • check Accessibility")
+                }
             }
         }
     }
@@ -157,7 +162,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
             if (attempt < MAX_FRESH_FRAME_RETRIES) {
                 handler.postDelayed({ verifyMoveOnFreshFrame(move, beforePatch, beforeSequence, attempt + 1) }, FRESH_FRAME_RETRY_DELAY_MS)
             } else {
-                listener?.onAutoMove("WAITING FOR NEW FRAME • no repeat tap")
+                emitAutoMove("WAITING FOR NEW FRAME • no repeat tap")
                 moveInFlight = false
             }
             return
@@ -169,10 +174,12 @@ class GameScanner(private val controller: GameController, private val config: Ga
             val afterPatch = captureVerificationPatch(afterFrame, move.tile.screenX, move.tile.screenY)
             val difference = verificationDifference(beforePatch, afterPatch)
             if (difference >= MIN_CONFIRMED_CHANGE) {
-                listener?.onAutoMove("MOVE VERIFIED • ${move.tile.name} • visual change ${(difference * 100).toInt()}%")
+                emitAutoMove("MOVE VERIFIED • ${move.tile.name} • visual change ${(difference * 100).toInt()}%")
             } else {
-                listener?.onAutoMove("MOVE NOT VERIFIED • no visual change • rescanning, no blind repeat")
-                lastMoveAtMs = SystemClock.elapsedRealtime() - SAME_CELL_COOLDOWN_MS
+                emitAutoMove("MOVE NOT VERIFIED • no visual change • rescanning, no blind repeat")
+                // Do not immediately retry an unconfirmed tap; allow the game and
+                // screen-capture pipeline time to settle first.
+                lastMoveAtMs = SystemClock.elapsedRealtime()
             }
         } finally {
             if (!afterFrame.isRecycled) afterFrame.recycle()
@@ -187,16 +194,16 @@ class GameScanner(private val controller: GameController, private val config: Ga
         lastPowerAtMs = now
         moveInFlight = true
         val label = if (power == PowerUpManager.Action.LIFT) "LIFT" else "MIX"
-        listener?.onAutoMove("USING $label POWER • tray $traySize/7")
+        emitAutoMove("USING $label POWER • tray $traySize/7")
         controller.executePowerAction(power, frame.width, frame.height) { success ->
             if (success) {
                 handler.postDelayed({
                     moveInFlight = false
-                    listener?.onAutoMove("$label POWER SENT • rescanning board")
+                    emitAutoMove("$label POWER SENT • rescanning board")
                 }, POWER_SETTLE_DELAY_MS)
             } else {
                 moveInFlight = false
-                listener?.onAutoMove("$label POWER TAP FAILED • paused for safety")
+                emitAutoMove("$label POWER TAP FAILED • paused for safety")
             }
         }
         return true
@@ -252,14 +259,26 @@ class GameScanner(private val controller: GameController, private val config: Ga
 
     fun setListener(scanListener: ScanListener) { listener = scanListener }
 
+    private fun emitScreenCaptured(width: Int, height: Int) {
+        mainHandler.post { listener?.onScreenCaptured(width, height) }
+    }
+
+    private fun emitScanError(message: String) {
+        mainHandler.post { listener?.onScanError(message) }
+    }
+
+    private fun emitAutoMove(message: String) {
+        mainHandler.post { listener?.onAutoMove(message) }
+    }
+
     fun start(auto: Boolean = false) {
         if (!config.isValid()) {
-            listener?.onScanError("Invalid board configuration")
+            emitScanError("Invalid board configuration")
             return
         }
         if (scanning) {
             autoPlay = auto
-            listener?.onAutoMove(
+            emitAutoMove(
                 if (auto) "FULL AUTO ENABLED • analysing board"
                 else "SCAN ONLY • auto tap disabled"
             )
@@ -273,9 +292,12 @@ class GameScanner(private val controller: GameController, private val config: Ga
         lastMoveId = null
         lastMoveAtMs = 0L
         moveInFlight = false
-        controller.start()
-        listener?.onAutoMove(if (auto) "FULL AUTO STARTED" else "SCAN ONLY STARTED")
-        handler.post(scanRunnable)
+        handler.post {
+            if (!scanning) return@post
+            controller.start()
+            emitAutoMove(if (auto) "FULL AUTO STARTED" else "SCAN ONLY STARTED")
+            handler.post(scanRunnable)
+        }
     }
 
     fun stop() {
@@ -283,8 +305,11 @@ class GameScanner(private val controller: GameController, private val config: Ga
         autoPlay = false
         moveInFlight = false
         handler.removeCallbacks(scanRunnable)
-        controller.stop()
-        listener?.onAutoMove("STOPPED")
+        handler.post {
+            moveInFlight = false
+            controller.stop()
+            emitAutoMove("STOPPED")
+        }
     }
 
     fun isScanning(): Boolean = scanning
@@ -302,13 +327,13 @@ class GameScanner(private val controller: GameController, private val config: Ga
             handler.removeCallbacks(scanRunnable)
             handler.post(scanRunnable)
         }
-        listener?.onAutoMove("SPEED • $label")
+        emitAutoMove("SPEED • $label")
         return label
     }
 
     fun cycleSearchStrategy(): String {
         val label = controller.cycleSearchStrategy()
-        listener?.onAutoMove("SEARCH STRATEGY • $label")
+        emitAutoMove("SEARCH STRATEGY • $label")
         return label
     }
 
