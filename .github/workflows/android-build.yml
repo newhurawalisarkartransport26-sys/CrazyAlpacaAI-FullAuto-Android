@@ -8,6 +8,7 @@ on:
       - triple-only-safety-v3
       - verified-triple-only-v4
       - triple-proof-v5
+      - speed-25x-v6
   pull_request:
     branches:
       - main
