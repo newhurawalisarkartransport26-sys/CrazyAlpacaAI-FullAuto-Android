@@ -63,6 +63,7 @@ class GameController {
                 )
             }
         } finally {
+            tileRecognizer.clearFrameCache()
             boardDetector.releaseCells(cells)
         }
     }
