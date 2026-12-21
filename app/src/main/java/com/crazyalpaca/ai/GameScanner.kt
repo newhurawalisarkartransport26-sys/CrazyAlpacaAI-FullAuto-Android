@@ -212,16 +212,17 @@ class GameScanner(private val controller: GameController, private val config: Ga
             // still performs complete board/tray recognition before another tap.
             val afterPatch = captureVerificationPatch(afterFrame, move.tile.screenX, move.tile.screenY)
             val difference = verificationDifference(beforePatch, afterPatch)
+            // A pixel change can be an animation, so the move is not cleared
+            // from the pending state until the next full scan proves that the
+            // board/tray identity signature changed.
+            lastUnverifiedMoveId = move.tile.id
+            lastUnverifiedStateKey = beforeStateKey
             if (difference >= MIN_CONFIRMED_CHANGE) {
-                lastUnverifiedMoveId = null
-                lastUnverifiedStateKey = null
-                emitAutoMove("MOVE VERIFIED • ${move.tile.name} • visual change ${(difference * 100).toInt()}%")
+                emitAutoMove("GESTURE SENT • WAITING FOR BOARD/TRAY UPDATE")
             } else {
-                lastUnverifiedMoveId = move.tile.id
-                lastUnverifiedStateKey = beforeStateKey
                 emitAutoMove("MOVE UNCONFIRMED • WAITING FOR BOARD CHANGE • NO RETAP")
-                lastMoveAtMs = SystemClock.elapsedRealtime()
             }
+            lastMoveAtMs = SystemClock.elapsedRealtime()
         } finally {
             if (!afterFrame.isRecycled) afterFrame.recycle()
             moveInFlight = false
