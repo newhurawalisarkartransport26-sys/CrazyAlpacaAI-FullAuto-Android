@@ -40,7 +40,7 @@ class MoveSafetyPolicyTest {
 
     @Test fun acceptsConfidentExposedTileWithValidCoordinates() {
         val valid = GameSolver.Move(
-            GameSolver.Tile(1, "leaf", 0, 0, 0.98f, true, 100f, 200f),
+            GameSolver.Tile(1, "leaf", 0, 0, 0.98f, true, 100f, 200f, true),
             3,
             10f
         )
