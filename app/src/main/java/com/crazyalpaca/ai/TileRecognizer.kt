@@ -143,7 +143,9 @@ class TileRecognizer {
             val name: String
             val confidence: Float
 
-            if (best != null && best.confidence >= threshold) {
+            if (best != null && best.confidence >= threshold &&
+                (second == null || best.confidence - second.confidence >= MIN_CLUSTER_MARGIN)
+            ) {
                 val cluster = clusters.first { it.name == best.name }
                 // Only let very strong matches update a prototype. A merely
                 // acceptable match may be a different icon with similar colours;
@@ -208,16 +210,16 @@ class TileRecognizer {
     companion object {
         const val MIN_CONFIDENCE = 0.72f
         const val MIN_MARGIN = 0.025f
-        const val CLUSTER_THRESHOLD = 0.66f
-        const val MIN_CLUSTER_MARGIN = 0.008f
+        const val CLUSTER_THRESHOLD = 0.80f
+        const val MIN_CLUSTER_MARGIN = 0.035f
         const val MIN_ART_VARIANCE = 0.025f
         private const val MAX_PROTOTYPE_WEIGHT = 8
         private const val PROTOTYPE_UPDATE_CONFIDENCE = 0.91f
         // Tray crops are smaller than board-face crops. Their descriptor confidence
         // is naturally lower, so use a calibrated lower threshold while retaining
         // a best-vs-second margin to avoid blindly assigning ambiguous icons.
-        const val TRAY_MATCH_THRESHOLD = 0.54f
-        private const val TRAY_MATCH_MARGIN = 0.003f
+        const val TRAY_MATCH_THRESHOLD = 0.72f
+        private const val TRAY_MATCH_MARGIN = 0.04f
         private const val MIN_TILE_FACE_RATIO = 0.07f
         private const val MIN_COVERED_FACE_RATIO = 0.12f
     }
