@@ -6,6 +6,7 @@ on:
       - fresh-solver-v1
       - recognition-engine-v1
       - triple-only-safety-v3
+      - verified-triple-only-v4
   pull_request:
     branches:
       - main
