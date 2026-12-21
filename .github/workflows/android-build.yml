@@ -10,6 +10,7 @@ on:
       - triple-proof-v5
       - speed-25x-v6
       - tray-completion-fix-v7
+      - async-vision-v8
   pull_request:
     branches:
       - main
