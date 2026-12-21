@@ -96,33 +96,12 @@ class HybridSearchEngine(
             return GameSolver.Move(tile, 3, 100_000f + remaining[type])
         }
 
-        // No immediate triple remains. Only now use the deeper tray-aware
-        // search to choose a safe setup move; it still rejects moves that would
-        // fill the last tray slot and never outranks a currently available triple.
-        val target = normalize(orderTarget.orEmpty())
-        val roots = orderCandidates(
-            names.indices.filter { remaining[it] > 0 }, names, remaining, rack, visible, strategy, target
-        )
-        if (roots.isEmpty()) return null
-
-        // A nearly full tray only allows a verified immediate triple completion.
-        if (tray.size >= TRAY_CAPACITY - 1) {
-            val safe = roots.firstOrNull { remaining[it] + rack[it] >= 3 } ?: return null
-            return makeMove(names[safe], names, visible, remaining, rack, 10_000f, strategy)
-        }
-
-        val workers = Executors.newFixedThreadPool(minOf(MAX_PARALLEL_ROOTS, roots.size))
-        val results = try {
-            val tasks = roots.map { root ->
-                Callable { searchRoot(root, remaining, rack, unknown, names, visible, strategy, target) }
-            }
-            workers.invokeAll(tasks, PARALLEL_BUDGET_MS, TimeUnit.MILLISECONDS)
-                .mapNotNull { future -> try { future.get() } catch (_: Exception) { null } }
-        } finally {
-            workers.shutdownNow()
-        }
-        val best = results.maxByOrNull { it.score } ?: return null
-        return makeMove(names[best.type], names, visible, remaining, rack, best.score, strategy)
+        // STRICT TRIPLE-ONLY AUTOMATION:
+        // Search may still be useful for manual advice, but it must never
+        // produce an automatic tap. A setup move is a singleton/pair and can
+        // fill the seven-slot tray. Wait until the current frame proves a
+        // complete triple (including a pair already in the tray).
+        return null
     }
 
     private fun searchRoot(
