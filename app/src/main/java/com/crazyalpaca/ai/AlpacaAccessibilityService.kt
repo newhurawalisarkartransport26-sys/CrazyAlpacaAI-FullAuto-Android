@@ -16,6 +16,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.atomic.AtomicBoolean
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -30,6 +33,7 @@ class AlpacaAccessibilityService : AccessibilityService() {
             private set
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var overlayView: View? = null
     private var overlayStatus: TextView? = null
     private var overlayWindowManager: WindowManager? = null
@@ -194,47 +198,58 @@ class AlpacaAccessibilityService : AccessibilityService() {
         y: Float,
         callback: ((Boolean) -> Unit)? = null
     ) {
+        val completed = AtomicBoolean(false)
+        fun finish(success: Boolean, reason: String) {
+            if (completed.compareAndSet(false, true)) {
+                Log.d(TAG, "Gesture result=$success reason=$reason at ($x,$y)")
+                callback?.invoke(success)
+            }
+        }
+
         if (Build.VERSION.SDK_INT < 24) {
-            callback?.invoke(false)
+            finish(false, "API below 24")
+            return
+        }
+        if (!x.isFinite() || !y.isFinite() || x < 0f || y < 0f) {
+            finish(false, "invalid screen coordinates")
             return
         }
 
-        val path = Path().apply {
-            moveTo(x, y)
-        }
-
-        val stroke = GestureDescription.StrokeDescription(
-            path,
-            0,
-            45
-        )
-
-        val gesture = GestureDescription.Builder()
-            .addStroke(stroke)
-            .build()
-
-        val result = dispatchGesture(
-            gesture,
-            object : GestureResultCallback() {
-
-                override fun onCompleted(
-                    gestureDescription: GestureDescription?
-                ) {
-                    callback?.invoke(true)
+        val dispatch = Runnable {
+            try {
+                val capabilities = serviceInfo.capabilities
+                if (capabilities and AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES == 0) {
+                    finish(false, "gesture capability unavailable")
+                    return@Runnable
                 }
 
-                override fun onCancelled(
-                    gestureDescription: GestureDescription?
-                ) {
-                    callback?.invoke(false)
-                }
-            },
-            null
-        )
+                val path = Path().apply { moveTo(x, y) }
+                val gesture = GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0, 85))
+                    .build()
 
-        if (!result) {
-            callback?.invoke(false)
+                val accepted = dispatchGesture(
+                    gesture,
+                    object : GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            finish(true, "completed")
+                        }
+
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            finish(false, "cancelled by Android")
+                        }
+                    },
+                    mainHandler
+                )
+                if (!accepted) finish(false, "Android rejected dispatchGesture")
+            } catch (e: Exception) {
+                Log.e(TAG, "Gesture dispatch exception", e)
+                finish(false, "exception: ${e.javaClass.simpleName}")
+            }
         }
+
+        if (Looper.myLooper() == Looper.getMainLooper()) dispatch.run()
+        else mainHandler.post(dispatch)
     }
 
     override fun onDestroy() {
