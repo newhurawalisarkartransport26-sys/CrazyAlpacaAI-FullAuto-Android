@@ -13,13 +13,14 @@ class HybridSearchEngineTest {
         )
 
     @Test
-    fun doesNotTakeBoardTileToCompleteTrayPairWithoutVisibleTriple() {
+    fun completesTrayPairWhenNoBoardTripleIsAvailable() {
         val engine = HybridSearchEngine()
         val move = engine.findBestMove(
             listOf(tile(1, "diamond"), tile(2, "pea"), tile(3, "leaf")),
             listOf("diamond", "diamond")
         )
-        assertNull(move)
+        assertEquals("diamond", move?.tile?.name)
+        assertEquals(3, move?.expectedMatches)
     }
 
     @Test
@@ -45,11 +46,11 @@ class HybridSearchEngineTest {
     }
 
     @Test
-    fun doesNothingWhenNoVisibleTripleExists() {
+    fun usesSafeSearchWhenNoImmediateTripleExists() {
         val engine = HybridSearchEngine()
         val board = listOf(tile(1, "cheese"), tile(2, "wool"), tile(3, "milk"))
         val move = engine.findBestMove(board, listOf("cheese"))
-        assertNull(move)
+        assertEquals("cheese", move?.tile?.name)
     }
 
 
