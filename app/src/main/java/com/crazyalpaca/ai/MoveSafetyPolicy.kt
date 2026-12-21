@@ -10,6 +10,7 @@ internal object MoveSafetyPolicy {
     fun shouldTap(move: GameSolver.Move, observedTraySize: Int): Boolean {
         val tile = move.tile
         return move.expectedMatches >= 3 &&
+            tile.tripleVerified &&
             observedTraySize in 0..7 &&
             tile.available &&
             tile.confidence >= GameSolver.MIN_CONFIDENCE &&
