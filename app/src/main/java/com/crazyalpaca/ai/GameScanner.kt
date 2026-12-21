@@ -22,12 +22,12 @@ class GameScanner(private val controller: GameController, private val config: Ga
     @Volatile private var autoPlay = false
     @Volatile private var listener: ScanListener? = null
     private val trayMemory = mutableListOf<String>()
-    private var lastMoveId: Int? = null
-    private var lastMoveAtMs: Long = 0L
+    @Volatile private var lastMoveId: Int? = null
+    @Volatile private var lastMoveAtMs: Long = 0L
     @Volatile private var moveInFlight = false
     private var lastPowerAtMs = 0L
-    private var speedLevel = 0
-    private var currentScanIntervalMs = config.scanIntervalMs
+    @Volatile private var speedLevel = 0
+    @Volatile private var currentScanIntervalMs = config.scanIntervalMs
 
     private val scanRunnable = object : Runnable {
         override fun run() {
@@ -324,8 +324,12 @@ class GameScanner(private val controller: GameController, private val config: Ga
         }
         val label = getSpeedLabel()
         if (scanning) {
-            handler.removeCallbacks(scanRunnable)
-            handler.post(scanRunnable)
+            // Queue the rescan on the worker. This prevents overlapping an
+            // in-progress frame with a second immediate scan after speed changes.
+            handler.post {
+                handler.removeCallbacks(scanRunnable)
+                if (scanning) handler.post(scanRunnable)
+            }
         }
         emitAutoMove("SPEED • $label")
         return label
