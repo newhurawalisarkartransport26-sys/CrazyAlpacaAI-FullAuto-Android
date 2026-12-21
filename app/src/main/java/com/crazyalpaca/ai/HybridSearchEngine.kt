@@ -75,16 +75,21 @@ class HybridSearchEngine(
             } else if (activeRack > 0 && activeBoard > 0) {
                 previousActiveRackCount = activeRack
                 val tile = physicalTile(activeName, visible, strategy) ?: return null
-                return GameSolver.Move(tile, 3, 110_000f + activeRack * 100f + activeBoard)
+                return GameSolver.Move(tile.copy(tripleVerified = true), 3, 110_000f + activeRack * 100f + activeBoard)
             }
         }
 
         // Finish any immediately completable triple first, including a pair
         // already in the tray plus its remaining exposed board tile.
         // A fully visible board triple always outranks unrelated tray pairs.
-        val readyTriples = names.indices.filter {
-            remaining[it] > 0 && remaining[it] + rack[it] >= 3
+        // A tray pair or a colour-similar label is not enough to start a set.
+        // The first tap requires three board crops that passed independent,
+        // all-pairs artwork comparison in GameController.
+        val verifiedBoardCounts = IntArray(names.size)
+        visible.filter { it.tripleVerified }.forEach {
+            ids[normalize(it.name)]?.let { index -> verifiedBoardCounts[index]++ }
         }
+        val readyTriples = names.indices.filter { verifiedBoardCounts[it] >= 3 }
         if (readyTriples.isNotEmpty()) {
             val type = readyTriples.maxWithOrNull(
                 compareBy<Int> { remaining[it] }
