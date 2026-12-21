@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fresh-solver-v1
+      - recognition-engine-v1
   pull_request:
     branches:
       - main
