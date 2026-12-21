@@ -129,8 +129,11 @@ class GameScanner(private val controller: GameController, private val config: Ga
                 }, tapConfirmDelayMs())
             } else {
                 moveInFlight = false
-                listener?.onAutoMove("TAP FAILED • check Accessibility permission")
-                lastMoveAtMs = SystemClock.elapsedRealtime() - SAME_CELL_COOLDOWN_MS
+                // A rejected/cancelled gesture invalidates the current automation
+                // session. Stop rather than retrying against stale coordinates.
+                stop()
+                listener?.onAutoMove("AUTO STOPPED • TAP FAILED • check Accessibility")
+
             }
         }
     }
