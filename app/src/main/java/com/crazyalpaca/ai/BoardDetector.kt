@@ -186,7 +186,7 @@ class BoardDetector {
         // On the current portrait game layout the rack cards are centred
         // around 83.5% of screen height. The old 80.4% crop sampled their
         // upper border instead of the tile artwork, losing tray matches.
-        val centerY = (height * 0.805f).roundToInt()
+        val centerY = (height * 0.835f).roundToInt()
         val result = mutableListOf<BoardCell>()
         centers.forEachIndexed { index, ratio ->
             val cx = (width * ratio).roundToInt()
