@@ -23,6 +23,7 @@ class TileRecognizer {
     )
 
     private val clusters = mutableListOf<ClusterPrototype>()
+    private val frameFeatures = java.util.IdentityHashMap<Bitmap, TileFeature>()
 
     // Image-only descriptor: normalized spatial luminance preserves the icon
     // silhouette, while local HSV signatures distinguish pictures with similar
@@ -147,6 +148,7 @@ class TileRecognizer {
         bitmaps: List<Bitmap>,
         threshold: Float = CLUSTER_THRESHOLD
     ): List<RecognitionResult?> {
+        frameFeatures.clear()
         if (bitmaps.isEmpty()) return emptyList()
 
         val present = bitmaps.map { isTilePresent(it) }
@@ -154,6 +156,7 @@ class TileRecognizer {
         return bitmaps.mapIndexed { index, bitmap ->
             if (!present[index]) return@mapIndexed null
             val feature = extractFeature(bitmap)
+            frameFeatures[bitmap] = feature
             var bestName: String? = null
             var bestScore = Float.NEGATIVE_INFINITY
             var secondScore = Float.NEGATIVE_INFINITY
@@ -235,9 +238,12 @@ class TileRecognizer {
     }
     /** Independent pairwise artwork check used before an automatic triple is trusted. */
     fun areVisuallySame(first: Bitmap, second: Bitmap, threshold: Float = TRIPLE_PROOF_THRESHOLD): Boolean {
-        return similarity(extractFeature(first), extractFeature(second)) >= threshold
+        val firstFeature = frameFeatures[first] ?: extractFeature(first)
+        val secondFeature = frameFeatures[second] ?: extractFeature(second)
+        return similarity(firstFeature, secondFeature) >= threshold
     }
 
+    fun clearFrameCache() = frameFeatures.clear()
     fun clearClusters() = clusters.clear()
     fun clusterCount(): Int = clusters.size
 
