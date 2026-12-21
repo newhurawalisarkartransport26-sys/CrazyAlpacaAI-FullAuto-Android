@@ -46,11 +46,11 @@ class HybridSearchEngineTest {
     }
 
     @Test
-    fun usesSafeSearchWhenNoImmediateTripleExists() {
+    fun refusesEverySetupMoveWhenNoImmediateTripleExists() {
         val engine = HybridSearchEngine()
         val board = listOf(tile(1, "cheese"), tile(2, "wool"), tile(3, "milk"))
         val move = engine.findBestMove(board, listOf("cheese"))
-        assertEquals("cheese", move?.tile?.name)
+        assertNull(move)
     }
 
 
