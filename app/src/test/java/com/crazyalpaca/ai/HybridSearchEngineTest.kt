@@ -8,19 +8,29 @@ class HybridSearchEngineTest {
     private fun tile(id: Int, name: String, x: Float = 100f + id * 30f, available: Boolean = true) =
         GameSolver.Tile(
             id = id, name = name, row = id, column = 0,
-            confidence = 0.98f, available = available,
+            confidence = 0.98f, available = available, tripleVerified = true,
             screenX = x, screenY = 250f + id
         )
 
     @Test
-    fun completesTrayPairWhenNoBoardTripleIsAvailable() {
+    fun refusesTrayPairUnlessThreeBoardPicturesAreIndependentlyVerified() {
         val engine = HybridSearchEngine()
         val move = engine.findBestMove(
             listOf(tile(1, "diamond"), tile(2, "pea"), tile(3, "leaf")),
             listOf("diamond", "diamond")
         )
-        assertEquals("diamond", move?.tile?.name)
-        assertEquals(3, move?.expectedMatches)
+        assertNull(move)
+    }
+
+    @Test
+    fun refusesClassifierTripleWithoutIndependentVisualProof() {
+        val engine = HybridSearchEngine()
+        val unverified = listOf(
+            tile(1, "diamond").copy(tripleVerified = false),
+            tile(2, "diamond").copy(tripleVerified = false),
+            tile(3, "diamond").copy(tripleVerified = false)
+        )
+        assertNull(engine.findBestMove(unverified, emptyList()))
     }
 
     @Test
