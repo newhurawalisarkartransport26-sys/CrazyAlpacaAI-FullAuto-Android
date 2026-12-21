@@ -96,7 +96,7 @@ class GameScanner(private val controller: GameController, private val config: Ga
         // contain at least three tiles of that exact visual identity. This
         // prevents the beam-search fallback from filling the seven-slot tray
         // with unrelated singletons when recognition has not found a triple.
-        if (!MoveSafetyPolicy.shouldTap(move.expectedMatches, observedTray.size)) {
+        if (!MoveSafetyPolicy.shouldTap(move, observedTray.size)) {
             lastMoveId = null
             lastMoveAtMs = 0L
             listener?.onAutoMove(
