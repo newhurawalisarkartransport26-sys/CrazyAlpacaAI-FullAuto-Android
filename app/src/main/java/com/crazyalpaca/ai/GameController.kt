@@ -34,11 +34,11 @@ class GameController {
 
             // A classifier label alone is NOT proof of a triple. Independently
             // compare every pair of crops within each proposed identity group.
-            // Only a group of three mutually similar pictures can start a set.
+            // When multiple board copies contribute to a triple, require their crops to match.
             val verifiedNames = matches.indices.mapNotNull { i ->
                 val name = matches[i]?.name ?: return@mapNotNull null
                 val peers = matches.indices.filter { j -> matches[j]?.name == name }
-                if (peers.size < 3) return@mapNotNull null
+                if (peers.size < 2) return@mapNotNull null
                 val pairwiseVerified = peers.all { a ->
                     peers.all { b ->
                         a == b || tileRecognizer.areVisuallySame(cells[a].image, cells[b].image)

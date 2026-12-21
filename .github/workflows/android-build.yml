@@ -9,6 +9,7 @@ on:
       - verified-triple-only-v4
       - triple-proof-v5
       - speed-25x-v6
+      - tray-completion-fix-v7
   pull_request:
     branches:
       - main

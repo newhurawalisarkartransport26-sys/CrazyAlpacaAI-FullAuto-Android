@@ -59,19 +59,24 @@ class HybridSearchEngine(
         val unknown = tray.count { it.startsWith(UNKNOWN_PREFIX) }
         if (rack.sum() + unknown > TRAY_CAPACITY) return null
 
-        // Continue a triple that was originally fully visible on the board.
-        // This is essential after its first tap: the next scans see 2 board +
-        // 1 tray, then 1 board + 2 tray. Do not switch to another set mid-clear.
+        // A tray triple already exists: wait for the game's clear animation.
+        // Never add a fourth copy or start a different group while it clears.
+        if (rack.any { it >= 3 }) return null
+
+        // Continue the same combined board+tray group until its third item
+        // clears. Examples: 2 board + 1 tray, 1 board + 2 tray, or 1 board
+        // + 0 tray after a prior pair was cleared and the state was rescanned.
         val activeName = activeVisibleTriple
         if (activeName != null) {
             val activeIndex = ids[activeName]
             val activeRack = activeIndex?.let { rack[it] } ?: 0
             val activeBoard = activeIndex?.let { remaining[it] } ?: 0
             if (activeIndex == null || activeBoard + activeRack < 3 ||
-                (activeBoard == 0 && activeRack >= 3) ||
                 (previousActiveRackCount > 0 && activeRack == 0)) {
                 activeVisibleTriple = null
                 previousActiveRackCount = 0
+            } else if (activeBoard == 0 && activeRack >= 3) {
+                return null
             } else if (activeRack > 0 && activeBoard > 0) {
                 previousActiveRackCount = activeRack
                 val tile = physicalTile(activeName, visible, strategy) ?: return null
@@ -79,34 +84,35 @@ class HybridSearchEngine(
             }
         }
 
-        // Finish any immediately completable triple first, including a pair
-        // already in the tray plus its remaining exposed board tile.
-        // A fully visible board triple always outranks unrelated tray pairs.
-        // A tray pair or a colour-similar label is not enough to start a set.
-        // The first tap requires three board crops that passed independent,
-        // all-pairs artwork comparison in GameController.
+        // Count board and tray together. A move is legal only when selecting
+        // this board tile makes three identical items in the tray. This
+        // includes a pair already in the tray, or two board copies plus one
+        // tray copy. No singleton/pair setup taps are ever emitted.
         val verifiedBoardCounts = IntArray(names.size)
         visible.filter { it.tripleVerified }.forEach {
             ids[normalize(it.name)]?.let { index -> verifiedBoardCounts[index]++ }
         }
-        val readyTriples = names.indices.filter { verifiedBoardCounts[it] >= 3 }
-        if (readyTriples.isNotEmpty()) {
-            val type = readyTriples.maxWithOrNull(
-                compareBy<Int> { remaining[it] }
-                    .thenBy { if (names[it] == normalize(orderTarget.orEmpty())) 1 else 0 }
-            ) ?: return null
-            activeVisibleTriple = names[type]
-            previousActiveRackCount = rack[type]
-            val tile = physicalTile(names[type], visible, strategy) ?: return null
-            return GameSolver.Move(tile, 3, 100_000f + remaining[type])
+        val readyTriples = names.indices.filter { type ->
+            remaining[type] > 0 &&
+                remaining[type] + rack[type] >= 3 &&
+                // When two or more board copies contribute, require their
+                // artwork crops to have passed the independent visual check.
+                (remaining[type] < 2 || verifiedBoardCounts[type] == remaining[type])
         }
+        if (readyTriples.isEmpty()) return null
 
-        // STRICT TRIPLE-ONLY AUTOMATION:
-        // Search may still be useful for manual advice, but it must never
-        // produce an automatic tap. A setup move is a singleton/pair and can
-        // fill the seven-slot tray. Wait until the current frame proves a
-        // complete triple (including a pair already in the tray).
-        return null
+        // Prefer groups already closest to completion in the tray, then the
+        // group with the most exposed board copies. The order target is only
+        // a tie-breaker; it can never override the exact-three rule.
+        val type = readyTriples.maxWithOrNull(
+            compareBy<Int> { rack[it] }
+                .thenBy { remaining[it] }
+                .thenBy { if (names[it] == normalize(orderTarget.orEmpty())) 1 else 0 }
+        ) ?: return null
+        activeVisibleTriple = names[type]
+        previousActiveRackCount = rack[type]
+        val tile = physicalTile(names[type], visible, strategy) ?: return null
+        return GameSolver.Move(tile.copy(tripleVerified = true), 3, 100_000f + rack[type] * 100f + remaining[type])
     }
 
     private fun searchRoot(
