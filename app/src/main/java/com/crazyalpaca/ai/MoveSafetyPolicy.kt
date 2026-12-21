@@ -20,7 +20,4 @@ internal object MoveSafetyPolicy {
             tile.screenY >= 0f
     }
 
-    // Kept for focused count-policy unit tests; production uses the Move overload.
-    fun shouldTap(expectedMatches: Int, observedTraySize: Int): Boolean =
-        expectedMatches >= 3 && observedTraySize in 0..7
 }
