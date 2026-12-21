@@ -198,8 +198,8 @@ class MainActivity : Activity() {
         setContentView(root)
 
         scanner.setListener(object : GameScanner.ScanListener {
-            override fun onScreenCaptured(bitmap: android.graphics.Bitmap) {
-                scanSummary.text = "Screen connected • ${bitmap.width} × ${bitmap.height} px"
+            override fun onScreenCaptured(width: Int, height: Int) {
+                scanSummary.text = "Screen connected • ${width} × ${height} px"
             }
             override fun onScanError(message: String) {
                 setStatus(message, false)
@@ -314,7 +314,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         scanner.setListener(object : GameScanner.ScanListener {
-            override fun onScreenCaptured(bitmap: android.graphics.Bitmap) {}
+            override fun onScreenCaptured(width: Int, height: Int) {}
             override fun onScanError(message: String) {}
             override fun onAutoMove(message: String) {}
         })
