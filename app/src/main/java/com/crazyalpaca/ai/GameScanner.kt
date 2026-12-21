@@ -117,6 +117,9 @@ class GameScanner(private val controller: GameController, private val config: Ga
         lastMoveId = move.tile.id
         lastMoveAtMs = now
 
+        // Honour STOP even if the user pressed it while this frame was being analysed.
+        if (!scanning || !autoPlay) return
+
         // Compact visual proof avoids a second expensive full-board recognition pass.
         val beforePatch = captureVerificationPatch(frame, move.tile.screenX, move.tile.screenY)
         emitAutoMove(
