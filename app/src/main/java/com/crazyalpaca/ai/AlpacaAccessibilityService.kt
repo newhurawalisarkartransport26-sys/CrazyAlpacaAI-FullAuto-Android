@@ -89,7 +89,7 @@ class AlpacaAccessibilityService : AccessibilityService() {
                 } else {
                     val scanner = MainActivity.getSharedScanner()
                     scanner.setListener(object : GameScanner.ScanListener {
-                        override fun onScreenCaptured(bitmap: android.graphics.Bitmap) {}
+                        override fun onScreenCaptured(width: Int, height: Int) {}
                         override fun onScanError(message: String) { overlayStatus?.text = message }
                         override fun onAutoMove(message: String) { overlayStatus?.text = message.take(22) }
                     })
