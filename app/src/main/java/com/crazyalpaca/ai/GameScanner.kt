@@ -28,6 +28,8 @@ class GameScanner(private val controller: GameController, private val config: Ga
     private var lastPowerAtMs = 0L
     @Volatile private var speedLevel = 0
     @Volatile private var currentScanIntervalMs = config.scanIntervalMs
+    private var lastScreenReportAtMs = 0L
+    @Volatile private var lastStatusMessage: String? = null
 
     private val scanRunnable = object : Runnable {
         override fun run() {
@@ -263,6 +265,9 @@ class GameScanner(private val controller: GameController, private val config: Ga
     fun setListener(scanListener: ScanListener) { listener = scanListener }
 
     private fun emitScreenCaptured(width: Int, height: Int) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastScreenReportAtMs < 1_000L) return
+        lastScreenReportAtMs = now
         mainHandler.post { listener?.onScreenCaptured(width, height) }
     }
 
@@ -270,7 +275,12 @@ class GameScanner(private val controller: GameController, private val config: Ga
         mainHandler.post { listener?.onScanError(message) }
     }
 
+    @Synchronized
     private fun emitAutoMove(message: String) {
+        // The scanner can run many times per second. Do not flood the UI with
+        // the same WAITING/PAUSED status on every unchanged frame.
+        if (lastStatusMessage == message) return
+        lastStatusMessage = message
         mainHandler.post { listener?.onAutoMove(message) }
     }
 
