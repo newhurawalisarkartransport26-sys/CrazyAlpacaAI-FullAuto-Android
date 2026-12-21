@@ -68,11 +68,19 @@ class HybridSearchEngine(
             val activeRack = activeIndex?.let { rack[it] } ?: 0
             val activeBoard = activeIndex?.let { remaining[it] } ?: 0
             if (activeIndex == null || activeBoard + activeRack < 3 ||
-                (activeBoard == 0 && activeRack >= 3) ||
                 (previousActiveRackCount > 0 && activeRack == 0)) {
+                // The triple has cleared from the rack (or its identity is no
+                // longer represented). Only now may another set be selected.
                 activeVisibleTriple = null
                 previousActiveRackCount = 0
+            } else if (activeBoard == 0 && activeRack >= 3) {
+                // All three objects have been sent to the rack but the game
+                // has not removed them yet. Do not start another set or add
+                // more objects while the completion animation is pending.
+                return null
             } else if (activeRack > 0 && activeBoard > 0) {
+                // Continue the same set: 2 board + 1 rack, then 1 board + 2
+                // rack. The final board object is the one that completes it.
                 previousActiveRackCount = activeRack
                 val tile = physicalTile(activeName, visible, strategy) ?: return null
                 return GameSolver.Move(tile.copy(tripleVerified = true), 3, 110_000f + activeRack * 100f + activeBoard)
