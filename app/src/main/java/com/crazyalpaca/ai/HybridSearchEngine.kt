@@ -79,9 +79,12 @@ class HybridSearchEngine(
             }
         }
 
-        // Start a triple only when all three matching tiles are exposed on the
-        // board. Existing tray pairs alone cannot pre-empt a visible board set.
-        val readyTriples = names.indices.filter { remaining[it] >= 3 }
+        // Finish any immediately completable triple first, including a pair
+        // already in the tray plus its remaining exposed board tile.
+        // A fully visible board triple always outranks unrelated tray pairs.
+        val readyTriples = names.indices.filter {
+            remaining[it] > 0 && remaining[it] + rack[it] >= 3
+        }
         if (readyTriples.isNotEmpty()) {
             val type = readyTriples.maxWithOrNull(
                 compareBy<Int> { remaining[it] }
@@ -93,12 +96,9 @@ class HybridSearchEngine(
             return GameSolver.Move(tile, 3, 100_000f + remaining[type])
         }
 
-        // STRICT TRIPLE-ONLY MODE:
-        // Never use search heuristics to select a different tile. If there is
-        // no fully exposed triple (and no active triple being completed above),
-        // wait for the board to change instead of making a speculative move.
-        return null
-
+        // No immediate triple remains. Only now use the deeper tray-aware
+        // search to choose a safe setup move; it still rejects moves that would
+        // fill the last tray slot and never outranks a currently available triple.
         val target = normalize(orderTarget.orEmpty())
         val roots = orderCandidates(
             names.indices.filter { remaining[it] > 0 }, names, remaining, rack, visible, strategy, target
