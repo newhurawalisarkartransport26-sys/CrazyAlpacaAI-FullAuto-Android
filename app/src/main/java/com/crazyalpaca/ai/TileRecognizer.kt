@@ -35,10 +35,18 @@ class TileRecognizer {
         val hueCos = FloatArray(64)
         val hueSin = FloatArray(64)
         val hueWeight = FloatArray(64)
-        val insetX = (bitmap.width * 0.15f).toInt()
-        val insetY = (bitmap.height * 0.15f).toInt()
-        val sampleW = (bitmap.width - insetX * 2).coerceAtLeast(1)
-        val sampleH = (bitmap.height - insetY * 2).coerceAtLeast(1)
+        // Board crops are close to square, but tray slot crops are much wider
+        // than tall. Sampling the whole tray rectangle and stretching it to 16x16
+        // distorts the icon and makes tray-to-board matches unreliable. Use the
+        // centered square that contains the icon, then normalize both crop types
+        // over the same geometry.
+        val side = minOf(bitmap.width, bitmap.height)
+        val inset = (side * 0.08f).toInt()
+        val sampleSize = (side - inset * 2).coerceAtLeast(1)
+        val insetX = (bitmap.width - side) / 2 + inset
+        val insetY = (bitmap.height - side) / 2 + inset
+        val sampleW = sampleSize
+        val sampleH = sampleSize
         // One bitmap read and a 16x16 sample grid: the old 32x32 loop
         // allocated an HSV array and evaluated two trig functions per sample.
         // The descriptor keeps the same 16x16 + 8x8 + 8x8 + 8x8 layout.
